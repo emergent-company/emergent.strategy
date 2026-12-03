@@ -699,6 +699,21 @@ happened to the "Emergent Strategy" instance before migration 042.
 The server exposes its MCP tools at `/mcp` (all listed in `self-model.json`), organized into
 14 categories with context-aware filtering. By default only the `core` category is visible; clients
 call `list_tool_categories` and `set_tool_filter` to activate additional categories.
+
+Clients that do not re-fetch `tools/list` after `tools/list_changed` (Claude Desktop and
+Claude Code through `mcp-remote`) can name categories in the URL instead:
+`http://localhost:8090/mcp?categories=admin,authoring`. The named categories, plus `core`,
+are visible from the first `tools/list` of every session opened through that URL, including
+after a reconnect. `all` shows every tool (about 150, which costs context); unknown names are
+ignored; `set_tool_filter` adds to the URL categories. The parameter shapes the list only: a
+read-only credential still sees no write tools and is refused every write.
+
+```json
+"strategy-server": {
+  "command": "npx",
+  "args": ["mcp-remote", "http://localhost:8090/mcp?categories=admin,authoring,validation"]
+}
+```
 Counts below are verified against `internal/mcpserver.ToolCategories` directly
 (also published live at `GET /.well-known/strategy-server-selfmodel.json`),
 not maintained by hand in this table.

@@ -188,7 +188,17 @@ func NewMCPServer(svc Services) *server.MCPServer {
 }
 
 func New(svc Services) http.Handler {
-	return server.NewStreamableHTTPServer(NewMCPServer(svc))
+	return NewHTTPHandler(NewMCPServer(svc))
+}
+
+// NewHTTPHandler wraps an MCP server as the streamable HTTP handler mounted
+// at /mcp. Every request's ?categories= parameter is read into its context,
+// so the categories it names are visible from a session's first tools/list
+// (see tool_filter_url.go).
+func NewHTTPHandler(s *server.MCPServer) http.Handler {
+	return server.NewStreamableHTTPServer(s,
+		server.WithHTTPContextFunc(urlCategoriesContext),
+	)
 }
 
 // registerToolFilterTools registers the meta-tools for category-based tool filtering.
@@ -203,7 +213,7 @@ func registerToolFilterTools(s *server.MCPServer, filterState *toolFilterState, 
 			if session := server.ClientSessionFromContext(ctx); session != nil {
 				sessionID = session.SessionID()
 			}
-			categories := filterState.buildCategoryList(sessionID)
+			categories := filterState.buildCategoryList(ctx, sessionID)
 			raw, err := json.Marshal(categories)
 			if err != nil {
 				// MCP convention: surface tool-level failures via the result, not
@@ -253,7 +263,7 @@ func registerToolFilterTools(s *server.MCPServer, filterState *toolFilterState, 
 			// categoryNames unconditionally, so "all" (which already
 			// contains core) reported 15 categories and ~166 tools when the
 			// real answer is 14 and 153 — a number an agent may well act on.
-			active := filterState.activeCategories(session.SessionID())
+			active := filterState.activeFor(ctx, session.SessionID())
 			toolCount := 0
 			for _, cat := range ToolCategories {
 				if active[cat] {

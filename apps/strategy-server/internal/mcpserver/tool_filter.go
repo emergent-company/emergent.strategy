@@ -363,7 +363,7 @@ func (s *toolFilterState) filterTools(ctx context.Context, tools []mcp.Tool) []m
 	if session := server.ClientSessionFromContext(ctx); session != nil {
 		sessionID = session.SessionID()
 	}
-	activeCats := s.activeCategories(sessionID)
+	activeCats := s.activeFor(ctx, sessionID)
 
 	// A read-only credential is refused every write by writeGateMiddleware, so
 	// listing write tools only invites attempts. Leave them out. This shapes the
@@ -415,8 +415,8 @@ func (s *toolFilterState) autoActivate(srv func() *server.MCPServer) server.Tool
 
 func (s *toolFilterState) noteToolUse(ctx context.Context, srv func() *server.MCPServer, toolName string) {
 	cat, ok := ToolCategories[toolName]
-	if !ok || cat == CategoryCore {
-		return
+	if !ok || cat == CategoryCore || urlCategories(ctx)[cat] {
+		return // already visible, so there is nothing to activate or announce
 	}
 	session := server.ClientSessionFromContext(ctx)
 	if session == nil {
@@ -462,8 +462,8 @@ type CategoryInfo struct {
 
 // buildCategoryList returns the full category listing with tool counts and
 // active status for the given session.
-func (s *toolFilterState) buildCategoryList(sessionID string) []CategoryInfo {
-	activeCats := s.activeCategories(sessionID)
+func (s *toolFilterState) buildCategoryList(ctx context.Context, sessionID string) []CategoryInfo {
+	activeCats := s.activeFor(ctx, sessionID)
 
 	// Count tools per category
 	counts := make(map[string]int)
