@@ -125,10 +125,10 @@ templ SettingsContent(data SettingsData) {
 			@githubRepoLinksCard(data.RepoLinks, data.Github)
 		}
 
-		<!-- GitHub sync status — only when App is configured -->
+		<!-- GitHub sync status, or setup guidance when sync is not available -->
 		if data.Github.AppConfigured && len(data.GithubSync) > 0 {
 			@githubSyncCard(data.GithubSync)
-		} else if len(data.RepoLinks) == 0 {
+		} else {
 			@githubNotConfiguredCard(data.Github)
 		}
 
@@ -148,19 +148,19 @@ templ githubRepoLinksCard(links []InstanceRepoLink, config GithubConfigStatus) {
 				<h2 class="text-sm font-bold text-base-content uppercase tracking-widest">{ langs.T(ctx, "settings.github_repos.title") }</h2>
 				<p class="text-xs text-base-content/65 mt-0.5">{ langs.T(ctx, "settings.github_repos.subtitle") }</p>
 			</div>
-			<span class="badge badge-ghost badge-sm">{ fmt.Sprintf("%d repos", len(links)) }</span>
+			<span class="badge badge-ghost badge-sm">{ langs.Tf(ctx, "settings.github_repos.count", len(links)) }</span>
 			<!-- Status indicators -->
-			<span class="badge badge-success badge-sm" title="Repositories registered in database">
+			<span class="badge badge-success badge-sm" title={ langs.T(ctx, "settings.github_repos.registered_hint") }>
 				<span class="iconify lucide--check size-3"></span>
 				{ langs.T(ctx, "settings.github.repo_registered") }
 			</span>
 			if config.AppConfigured {
-				<span class="badge badge-success badge-sm" title="GitHub App configured for sync operations">
+				<span class="badge badge-success badge-sm" title={ langs.T(ctx, "settings.github_repos.sync_hint") }>
 					<span class="iconify lucide--check size-3"></span>
 					{ langs.T(ctx, "settings.github.sync_configured") }
 				</span>
 			} else {
-				<span class="badge badge-ghost badge-sm" title="GitHub App not configured — sync operations unavailable">
+				<span class="badge badge-ghost badge-sm" title={ langs.T(ctx, "settings.github_repos.no_sync_hint") }>
 					<span class="iconify lucide--x size-3"></span>
 					{ langs.T(ctx, "settings.github.sync_not_configured") }
 				</span>
@@ -189,27 +189,25 @@ templ githubRepoLinkRow(link InstanceRepoLink) {
 						<span class="iconify lucide--github size-3"></span>
 						{ link.Repo }
 					</a>
-					<!-- Branch -->
-					<span class="inline-flex items-center gap-0.5 text-xs text-base-content/55 font-mono">
-						<span class="iconify lucide--git-branch size-2.5"></span>
-						if link.Branch != "" {
+					<!-- Branch: only when one is registered; otherwise the repo's default -->
+					if link.Branch != "" {
+						<span class="inline-flex items-center gap-0.5 text-xs text-base-content/55 font-mono">
+							<span class="iconify lucide--git-branch size-2.5"></span>
 							{ link.Branch }
-						} else {
-							main
-						}
-					</span>
+						</span>
+					}
 					<!-- Commit SHA -->
 					if link.CommitSHA != "" {
 						<a href={ templ.SafeURL("https://github.com/" + link.Repo + "/commit/" + link.CommitSHA) }
 							target="_blank" rel="noopener"
 							class="text-xs text-base-content/45 hover:text-primary font-mono"
-							title={ langs.T(ctx, "settings.github.registered_commit") }>
+							title={ langs.T(ctx, "ui.github.registered_commit") }>
 							{ link.CommitSHA }
 						</a>
 					}
 					<!-- EPF directory link -->
 					if link.BasePath != "" {
-						<a href={ templ.SafeURL("https://github.com/" + link.Repo + "/tree/main/" + link.BasePath) }
+						<a href={ templ.SafeURL(GithubTreeURL(link.Repo, link.Branch, link.BasePath)) }
 							target="_blank" rel="noopener"
 							class="inline-flex items-center gap-0.5 text-xs text-base-content/50 hover:text-primary">
 							<span class="iconify lucide--folder-tree size-2.5"></span>
@@ -217,8 +215,6 @@ templ githubRepoLinkRow(link InstanceRepoLink) {
 						</a>
 					}
 				</div>
-			} else {
-				<p class="text-xs text-base-content/55 mt-0.5">{ langs.T(ctx, "settings.github.no_repo_configured") }</p>
 			}
 		</div>
 	</div>

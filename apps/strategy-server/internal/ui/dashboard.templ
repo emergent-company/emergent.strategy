@@ -205,14 +205,12 @@ templ instanceCard(inst InstanceInfo) {
 							<span class="iconify lucide--git-branch size-2.5"></span>
 							{ inst.GithubBranch }
 						</span>
-					} else {
-						<span class="text-base-content/45 font-mono shrink-0">main</span>
 					}
 					if inst.CommitSHA != "" {
 						<a href={ templ.SafeURL("https://github.com/" + inst.GithubRepo + "/commit/" + inst.CommitSHA) }
 							target="_blank" rel="noopener"
 							class="text-base-content/45 hover:text-primary font-mono shrink-0"
-							title="Registered commit">
+							title={ langs.T(ctx, "ui.github.registered_commit") }>
 							{ inst.CommitSHA }
 						</a>
 					}
@@ -221,7 +219,7 @@ templ instanceCard(inst InstanceInfo) {
 				if inst.GithubBasePath != "" {
 					<div class="flex items-center gap-1 text-xs mt-0.5 pl-[22px]">
 						<span class="iconify lucide--folder-tree size-3 text-base-content/30 shrink-0"></span>
-						<a href={ templ.SafeURL("https://github.com/" + inst.GithubRepo + "/tree/main/" + inst.GithubBasePath) }
+						<a href={ templ.SafeURL(GithubTreeURL(inst.GithubRepo, inst.GithubBranch, inst.GithubBasePath)) }
 							target="_blank" rel="noopener"
 							class="text-base-content/50 hover:text-primary truncate">
 							{ langs.T(ctx, "ui.github.open_strategy") }

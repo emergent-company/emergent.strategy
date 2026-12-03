@@ -27,6 +27,7 @@ func TestListsHoldOnlyTheCallersOrganisations(t *testing.T) {
 		{"sidebar", "Instance Of Org A", "Instance Of Org B", func(ctx context.Context) (any, error) { return tn.s.loadInstanceSummaries(ctx) }},
 		{"settings: memory status", "Instance Of Org A", "Instance Of Org B", func(ctx context.Context) (any, error) { return tn.s.loadInstanceMemoryStatuses(ctx), nil }},
 		{"settings: sync rows", "Instance Of Org A", "Instance Of Org B", func(ctx context.Context) (any, error) { return tn.s.loadSyncInstanceRows(ctx) }},
+		{"settings: repo links", "owner-a/repo-a", "owner-b/repo-b", func(ctx context.Context) (any, error) { return tn.s.loadInstanceRepoLinks(ctx), nil }},
 	}
 	for _, l := range loaders {
 		t.Run(l.name, func(t *testing.T) {

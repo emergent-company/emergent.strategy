@@ -494,48 +494,41 @@ func pushBlockedReason(repo string, err error) string {
 // loadInstanceRepoLinks loads read-only GitHub repo metadata for all instances
 // that have a github_repo set. This is independent of GitHub App configuration.
 // Scoped to the caller's organisations, excluding deleted/archived instances.
+// A failure is logged and leaves the card out rather than failing the page.
 func (s *Server) loadInstanceRepoLinks(ctx context.Context) []ui.InstanceRepoLink {
-	type repoRow struct {
-		ID        string `bun:"id"`
-		Name      string `bun:"name"`
-		OrgName   string `bun:"org_name"`
-		Repo      string `bun:"github_repo"`
-		Branch    string `bun:"github_branch"`
-		BasePath  string `bun:"github_base_path"`
-		CommitSHA string `bun:"github_commit_sha"`
+	var rows []struct {
+		ID   string `bun:"id"`
+		Name string `bun:"name"`
+		repoLinkCols
 	}
-
-	var rows []repoRow
 	err := s.db.NewSelect().
 		TableExpr("strategy_instances AS si").
-		ColumnExpr("si.id, si.name, si.github_repo, si.github_branch, si.github_base_path, si.github_commit_sha").
-		ColumnExpr("o.name AS org_name").
+		ColumnExpr("si.id, si.name").
+		ColumnExpr(repoLinkColumns).
 		Join("JOIN workspaces AS w ON w.id = si.workspace_id").
 		Join("JOIN orgs AS o ON o.id = w.org_id").
 		Where("si.deleted_at IS NULL").
 		Where("si.status != ?", "archived").
 		Where("w.deleted_at IS NULL").
-		Where("si.github_repo != '' AND si.github_repo IS NOT NULL").
+		Where("COALESCE(si.github_repo, '') != ''").
 		Apply(func(q *bun.SelectQuery) *bun.SelectQuery { return s.restrictToCallersOrgs(ctx, q, "w.org_id") }).
 		OrderExpr("o.name ASC, si.name ASC").
 		Scan(ctx, &rows)
 	if err != nil {
+		s.log.ErrorContext(ctx, "load GitHub repo links for settings", "err", err)
 		return nil
 	}
 
 	links := make([]ui.InstanceRepoLink, 0, len(rows))
 	for _, r := range rows {
-		link := ui.InstanceRepoLink{
+		links = append(links, ui.InstanceRepoLink{
 			InstanceID:   r.ID,
 			InstanceName: r.Name,
 			Repo:         r.Repo,
 			Branch:       r.Branch,
 			BasePath:     r.BasePath,
-		}
-		if len(r.CommitSHA) >= 7 {
-			link.CommitSHA = r.CommitSHA[:7]
-		}
-		links = append(links, link)
+			CommitSHA:    shortSHA(r.CommitSHA),
+		})
 	}
 	return links
 }
