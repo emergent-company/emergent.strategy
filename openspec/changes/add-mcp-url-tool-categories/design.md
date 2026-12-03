@@ -19,7 +19,7 @@ See proposal.md for the motivation. Today the visible categories live in per-ses
 **D1. Read the parameter on every request, not once per session.** An `HTTPContextFunc` parses `categories` from the request URL and stores the validated set in the request context. The tool filter, `list_tool_categories`, `set_tool_filter` and auto-activation all read the union of the session's set and the context's set.
 Alternative: seed the session state from the URL in an `OnRegisterSession` hook. Rejected: for POST sessions mcp-go registers the session only after the `initialize` response is written, the hook runs once, and the state is lost on server restart while the client keeps its URL. Reading the URL per request has none of these problems and needs no state.
 
-**D2. Validate against the known categories.** Names are trimmed and lower-cased; `all` expands to every category; unknown names are dropped and logged at debug level. An empty or missing parameter adds nothing.
+**D2. Validate against the known categories.** Names are trimmed and lower-cased; `all` expands to every category; unknown names are dropped and logged as a warning, once per name for the life of the process, so a typo is visible in the logs without a warning on every request. An empty or missing parameter adds nothing.
 
 **D3. Auto-activation does not announce a change for a category the URL already shows.** Otherwise every call to a URL category would send a needless `tools/list_changed`.
 

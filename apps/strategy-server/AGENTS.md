@@ -700,20 +700,6 @@ The server exposes its MCP tools at `/mcp` (all listed in `self-model.json`), or
 14 categories with context-aware filtering. By default only the `core` category is visible; clients
 call `list_tool_categories` and `set_tool_filter` to activate additional categories.
 
-Clients that do not re-fetch `tools/list` after `tools/list_changed` (Claude Desktop and
-Claude Code through `mcp-remote`) can name categories in the URL instead:
-`http://localhost:8090/mcp?categories=admin,authoring`. The named categories, plus `core`,
-are visible from the first `tools/list` of every session opened through that URL, including
-after a reconnect. `all` shows every tool (about 150, which costs context); unknown names are
-ignored; `set_tool_filter` adds to the URL categories. The parameter shapes the list only: a
-read-only credential still sees no write tools and is refused every write.
-
-```json
-"strategy-server": {
-  "command": "npx",
-  "args": ["mcp-remote", "http://localhost:8090/mcp?categories=admin,authoring,validation"]
-}
-```
 Counts below are verified against `internal/mcpserver.ToolCategories` directly
 (also published live at `GET /.well-known/strategy-server-selfmodel.json`),
 not maintained by hand in this table.
@@ -734,6 +720,24 @@ not maintained by hand in this table.
 | knowledge | 10 | `list_schemas`, `get_template`, `get_agent`, `get_skill` |
 | packs | 11 | `install_pack`, `run_skill`, `run_app`, `scaffold_skill` |
 | observability | 9 | `list_activities`, `list_skill_runs`, `get_llm_usage`, `list_cycle_proposals` |
+
+### Choosing categories in the URL
+
+Clients that do not re-fetch `tools/list` after `tools/list_changed` (Claude Desktop and
+Claude Code through `mcp-remote`) can name categories in the URL instead:
+`http://localhost:8090/mcp?categories=admin,authoring`. The named categories, plus `core`,
+are visible from the first `tools/list` of every session opened through that URL, including
+after a reconnect. `all` shows every tool (about 150, which costs context); unknown names are
+ignored and logged once per name as a warning; `set_tool_filter` adds to the URL categories.
+The parameter shapes the list only: a read-only credential still sees no write tools and is
+refused every write.
+
+```json
+"strategy-server": {
+  "command": "npx",
+  "args": ["mcp-remote", "http://localhost:8090/mcp?categories=admin,authoring,validation"]
+}
+```
 
 ### Validation Verdict Envelope — `isError` is not "the subject is bad"
 

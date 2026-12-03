@@ -18,6 +18,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"sync"
 )
 
 // URLCategoriesParam is the query parameter on the MCP endpoint that names
@@ -62,7 +63,7 @@ func parseURLCategories(ctx context.Context, values []string) map[string]bool {
 			case known[name]:
 				out[name] = true
 			default:
-				slog.DebugContext(ctx, "tool filter: ignoring unknown category in MCP URL", "category", name)
+				warnUnknownURLCategory(ctx, name)
 			}
 		}
 	}
@@ -83,4 +84,19 @@ func (s *toolFilterState) activeFor(ctx context.Context, sessionID string) map[s
 		active[c] = true
 	}
 	return active
+}
+
+// warnedURLCategories holds the unknown category names already logged, so a
+// client whose URL has a typo produces one warning, not one per request.
+var warnedURLCategories sync.Map
+
+// warnUnknownURLCategory logs an unknown category name from the MCP URL once
+// per name for the life of the process. A typo such as "admn" otherwise
+// leaves the client with core only and nothing in the logs to say why.
+func warnUnknownURLCategory(ctx context.Context, name string) {
+	if _, seen := warnedURLCategories.LoadOrStore(name, struct{}{}); seen {
+		return
+	}
+	slog.WarnContext(ctx, "tool filter: ignoring unknown category in MCP URL",
+		"category", name, "param", URLCategoriesParam)
 }
