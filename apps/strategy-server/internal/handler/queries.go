@@ -86,10 +86,12 @@ func (s *Server) loadAllInstances(ctx context.Context) ([]ui.InstanceInfo, error
 		Status      string `bun:"status"`
 		WorkspaceID string `bun:"workspace_id"`
 		OrgName     string `bun:"org_name"`
+		repoLinkCols
 	}
 	err := s.db.NewSelect().
 		TableExpr("strategy_instances AS si").
 		ColumnExpr("si.id, si.name, si.status, si.workspace_id").
+		ColumnExpr(repoLinkColumns).
 		ColumnExpr("o.name AS org_name").
 		Join("JOIN workspaces AS w ON w.id = si.workspace_id").
 		Join("JOIN orgs AS o ON o.id = w.org_id").
@@ -106,11 +108,73 @@ func (s *Server) loadAllInstances(ctx context.Context) ([]ui.InstanceInfo, error
 		return nil, fmt.Errorf("load instances: %w", err)
 	}
 
+	ids := make([]uuid.UUID, 0, len(rows))
+	for _, r := range rows {
+		if id, perr := uuid.Parse(r.ID); perr == nil {
+			ids = append(ids, id)
+		}
+	}
+	consumers := s.loadConsumerRepos(ctx, ids)
+
 	infos := make([]ui.InstanceInfo, len(rows))
 	for i, r := range rows {
-		infos[i] = s.loadInstanceInfo(ctx, r.ID, r.Name, r.Status, r.WorkspaceID, r.OrgName)
+		info := s.loadInstanceInfo(ctx, r.ID, r.Name, r.Status, r.WorkspaceID, r.OrgName)
+		info.GithubRepo = r.Repo
+		info.GithubBranch = r.Branch
+		info.GithubBasePath = r.BasePath
+		info.CommitSHA = shortSHA(r.CommitSHA)
+		info.ConsumerRepos = consumers[r.ID]
+		infos[i] = info
 	}
 	return infos, nil
+}
+
+// repoLinkCols are the read-only GitHub columns of an instance row, selected
+// with repoLinkColumns. NULL reads as "".
+type repoLinkCols struct {
+	Repo      string `bun:"github_repo"`
+	Branch    string `bun:"github_branch"`
+	BasePath  string `bun:"github_base_path"`
+	CommitSHA string `bun:"github_commit_sha"`
+}
+
+const repoLinkColumns = "COALESCE(si.github_repo, '') AS github_repo, " +
+	"COALESCE(si.github_branch, '') AS github_branch, " +
+	"COALESCE(si.github_base_path, '') AS github_base_path, " +
+	"COALESCE(si.github_commit_sha, '') AS github_commit_sha"
+
+// shortSHA returns the 7-character form of a commit SHA, or "" when there is none.
+func shortSHA(sha string) string {
+	if len(sha) < 7 {
+		return ""
+	}
+	return sha[:7]
+}
+
+// loadConsumerRepos returns the consumer repositories of the given instances,
+// keyed by instance id, in one query. A failure is logged and leaves the
+// dashboard without consumer links rather than failing the page.
+func (s *Server) loadConsumerRepos(ctx context.Context, instanceIDs []uuid.UUID) map[string][]ui.ConsumerRepoInfo {
+	out := make(map[string][]ui.ConsumerRepoInfo)
+	if len(instanceIDs) == 0 {
+		return out
+	}
+	var rows []domain.InstanceConsumerRepo
+	err := s.db.NewSelect().
+		Model(&rows).
+		Column("instance_id", "github_repo", "base_path").
+		Where("instance_id IN (?)", bun.List(instanceIDs)).
+		OrderExpr("github_repo ASC, base_path ASC").
+		Scan(ctx)
+	if err != nil {
+		s.log.ErrorContext(ctx, "load consumer repos for dashboard", "err", err)
+		return out
+	}
+	for _, r := range rows {
+		key := r.InstanceID.String()
+		out[key] = append(out[key], ui.ConsumerRepoInfo{Repo: r.GithubRepo, BasePath: r.BasePath})
+	}
+	return out
 }
 
 // loadInstanceStats loads the stats shown in the per-instance settings menu.
