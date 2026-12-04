@@ -100,13 +100,19 @@ requires `owner_source_id` to equal the deployment's source, which makes an
 object another writer created under a strategy key invisible even if it carries
 the right label.
 
-### D8 — Relation to emergent.memory#1701
+### D8 — Exclusive write policy (emergent.memory#1701)
 
-Nothing here depends on #1701. If Memory ships it, the source is set to
-`write_policy = exclusive`, after which Memory itself refuses user, agent and
-extraction edits of strategy objects, and Memory's enrichment arrives as
+Memory shipped #1701 in v0.112.0 (#1702, #1749): a source has
+`write_policy` `shared` (default) or `exclusive`, plus an allowlist of write
+principals (`kb.source_write_principals`). Under `exclusive`, any write to a
+source-owned object that is not from the owning source or a listed principal
+is refused with `409 source_owned`. Status and assignee are never gated.
+
+Once every instance writes through changesets, the deployment's source is set
+to `exclusive` with an empty principal list. Memory then refuses user, agent
+and extraction edits of strategy objects, and Memory's enrichment arrives as
 separate objects that `adopt-memory-source-authority` D6 already reads as
-synthesis.
+synthesis. Nothing earlier in this change depends on it.
 
 ## Alternatives considered
 

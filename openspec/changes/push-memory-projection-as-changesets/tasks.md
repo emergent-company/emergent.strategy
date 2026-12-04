@@ -46,6 +46,8 @@
 - [ ] 4.3 After all instances have switched, require `owner_source_id` in
       `domain/semantic/scope.go` and remove the upsert path and the mode column
       (D7).
+- [ ] 4.4 Set the source's `write_policy` to `exclusive` with no extra write
+      principals (D8).
 
 ## 5. Tests
 
@@ -59,6 +61,8 @@
 - [ ] 5.5 A removed artifact is withdrawn, not deleted.
 - [ ] 5.6 Switching an instance leaves exactly one object per manifest key.
 - [ ] 5.7 Reads during the switch fail closed with `ErrGraphNotReady`.
+- [ ] 5.8 With `exclusive`, a plain PATCH of a strategy object is refused with
+      `409 source_owned` and the next ingest is unaffected.
 
 ## 6. Documentation
 
