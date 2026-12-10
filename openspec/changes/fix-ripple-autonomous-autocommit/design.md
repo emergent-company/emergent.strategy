@@ -1,140 +1,172 @@
-# Design: Stage instead of auto-commit
+# Design: Ripple corrects the working copy, never the implemented strategy
 
 ## Context
 
-This is a narrow, surgical fix, not a rearchitecture. The convergence loop's
-detection, classification, and damping logic are all unaffected — only the
-final step, "what happens to a fix once the resolver produces one," changes.
+Two kinds of state exist for an instance today, and this change gives each a
+clear owner:
+
+| State | What it is today | Who may change it |
+|---|---|---|
+| Implemented strategy | Committed mutations, derived into `strategy_artifacts` and `strategy_relationships`. Read by every read tool, agents, the Memory projection, the GitHub export | A person, by committing |
+| Working copy (new) | One staged batch per instance, `batch_metadata.kind = working_copy` | People and agents by staging; ripple by staging `autonomous` fixes |
 
 Verified substrate:
 
-| Piece | Where | Behavior kept |
+| Piece | Where | Use in this change |
 |---|---|---|
-| `strategy.Service.Stage` | `domain/strategy/service.go:298` | Unchanged — already the primitive every other write path uses |
-| `strategy.Service.CommitAuto` | `domain/strategy/service.go:410` | Superseded by a staging equivalent for this caller; not deleted, since nothing else calls it today but removing it isn't necessary for this fix |
-| `ResolveByTarget` | `domain/ripple/service.go:237` | Unchanged — already runs on every commit; now does the resolving work this fix needs, for free |
-| Draft review page | `internal/handler/handler_aim_agent.go:149` | Unchanged — already keys on `batch_id`, not an AIM run |
-| Pending-review inbox | `queries_phases.go:loadPipelineReviewItems`, `cascade_tracker.templ` | Unchanged — already lists any staged batch |
-| Damping (max iterations, change budget, anchor drift, emergency brake) | `convergence.go` | Unchanged — still bounds what gets proposed per cycle |
+| `strategy.Service.Stage` | `domain/strategy/service.go:351` | Stages into the working copy; extended with replace-in-batch and base revision |
+| `strategy.Service.commitBatch` | `domain/strategy/service.go:407` | Promotion; gains a base-revision check for working copies |
+| `strategy.Service.CommitAuto` | `domain/strategy/service.go:483` | Removed; ripple is its only caller |
+| `RunConvergenceLoop` | `domain/ripple/convergence.go:52` | Gains a state view and a working-copy writer |
+| `AnalyzeCoherence`, `ComputeEquilibrium` | `domain/ripple/` | Read through a state view instead of the database directly |
+| `ResolveByTarget` | `domain/ripple/service.go:237` | Unchanged; resolves signals when the working copy is committed |
+| Draft review page, pending-review inbox | `internal/handler/handler_aim_agent.go:149`, `loadPipelineReviewItems` | Show the working copy like any staged batch, plus origin per change |
+| Staged reads | `strategy-core` Append-Only Mutation Ledger | Staged mutations never affect current-state reads; this is what keeps the implemented strategy fixed |
 
 ## Goals
 
-- Close the standing gap: no server-generated content becomes live without a
-  human commit, with no carve-outs.
-- Zero new UI, zero new resolution-tracking logic — reuse what exists.
-- Preserve the legitimate original goal (humans shouldn't have to
-  review-and-commit a typo fix with full ceremony) by making review *fast*,
-  not by skipping it.
-
-## Non-Goals
-
-See `proposal.md`'s Non-Goals — in short: not replacing the score-based
-classifier, not touching gated/escalated handling, not moving to DBOS.
+- No content produced by the convergence loop becomes part of the implemented
+  strategy without a person committing it. No tier is exempt.
+- Ripple keeps correcting automatically, inside the working copy.
+- A person promoting the working copy can see what ripple changed and why.
+- The model maps onto `decide-strategy-source-of-truth` (workspace and
+  release) without rework.
 
 ## Decisions
 
-### Decision 1 — Stage via the existing primitive, not a new one
+### D1. The working copy is a staged batch with a marker, not a new table
 
-`resolveAutonomousSignal` calls `strategy.Service.Stage` (or a thin wrapper
-matching `CommitAuto`'s existing call shape, to minimize churn at the call
-site) instead of `CommitAutoFn`/`CommitAuto`. This is the same primitive
-`update_feature`, `propose_patch` (once it exists), and every human-initiated
-edit already use.
+The working copy is an ordinary staged batch whose mutations carry
+`batch_metadata.kind = "working_copy"`. `strategy.Service` gets
+`WorkingCopy(ctx, instanceID) (batchID uuid.UUID, ok bool, err error)` and
+`EnsureWorkingCopy(ctx, instanceID) (uuid.UUID, error)`; the second creates
+the batch id on first use. At most one open working copy per instance is
+enforced by a partial unique index on `(instance_id)` over staged mutations
+with that marker, or by a transaction-level advisory lock on the instance in
+`EnsureWorkingCopy` if the index does not fit the ledger's shape.
 
-**Rejected: build a dedicated "ripple staging" path.** Would duplicate
-`Stage`'s behavior (batch grouping, audit entry, status) for no benefit — the
-review UI and pending-review inbox already work generically on `batch_id` and
-`source`, so a bespoke path buys nothing and adds a second thing to keep in
-sync.
+**Why:** staging already gives the property the principle needs (staged rows
+never reach current-state reads), and every review surface already works on
+`batch_id`. A new table would duplicate the ledger.
 
-### Decision 2 — One batch per convergence run, not one batch per fix
+**Rejected: one batch per convergence run** (the previous version of this
+change). Each run would leave a separate batch to review, and ripple could
+never build on its own earlier fixes, because those fixes would not be part
+of any state it reads.
 
-All autonomous fixes generated within a single convergence loop invocation
-(potentially several iterations, several signals) share one `batch_id`,
-generated once at the top of the run.
+### D2. Stage with replace: one pending change per artifact in the working copy
 
-**Why:** matches the review granularity a human actually wants — "here are
-the downstream implications of the change you just committed," reviewed
-together — rather than a scattering of single-item batches for one causally
-related event. This mirrors the same call made for the coherence council in
-`add-artifact-assistant-bot` design Decision 4, for the same reason.
+When a mutation is staged into the working copy for an artifact that already
+has a staged mutation there, the earlier one is marked `discarded` with
+`batch_metadata.superseded_by` pointing at the new one, in the same
+transaction. The working copy then always holds at most one pending change
+per artifact, which is what a reviewer expects to see and what the projected
+state needs.
 
-### Decision 3 — Don't resolve the signal at staging time; let the next commit do it
+Each working-copy mutation records `base_mutation_id`: the committed mutation
+of that artifact it was derived from (nil for a new artifact).
 
-`resolveAutonomousSignal` currently calls `ResolveSignal` immediately after a
-successful auto-commit (`convergence.go:286`). This fix removes that call
-entirely rather than replacing it with a "staged" intermediate status.
+### D3. Ripple reads a state view
 
-**Why this is correct, not merely simpler:** `ResolveByTarget`
-(`domain/ripple/service.go:237`) already runs as step 2 of every
-`PostCommitPipeline.Run` (`postcommit.go:93-100`), resolving any active signal
-whose target artifact was just committed. When a human later commits the
-staged ripple-fix batch, that commit triggers a fresh `PostCommitPipeline.Run`
-which resolves the signal at exactly the moment the fix becomes real — free,
-correct, and already tested by every other write path. Inventing a new
-"staged, awaiting commit" signal status would require new transition logic to
-handle the discard case (revert to active) and would duplicate what
-`ResolveByTarget` already does correctly. Leaving the signal active until an
-actual commit is not a workaround — it is the accurate state: the
-misalignment is not resolved until a human approves the fix.
+Analysis entry points (`AnalyzeCoherence`,
+`ComputeEquilibrium`, `captureAnchorTexts`) take a `StateView` instead of
+reading `strategy_artifacts` and `strategy_relationships` directly:
 
-**Rejected: mark it resolved optimistically at staging time.** If a human then
-discards the batch, the signal would incorrectly read as resolved while the
-underlying misalignment still exists — silently reintroducing exactly the
-"nobody knows this needs attention" failure mode this fix exists to close.
+- `CommittedView`: today's queries, unchanged.
+- `ProjectedView(workingCopyBatchID)`: committed rows, with each working-copy
+  mutation laid over its artifact. Index rows for the overlaid artifacts are
+  derived in memory with the same code `deriveIndexIn` uses
+  (`domain/strategy/service.go:597`), so the projection and a later commit
+  agree.
 
-### Decision 4 — Auto-publish-on-equilibrium no longer triggers from staging alone
+The convergence loop picks the view from its trigger: a commit of an ordinary
+batch uses `CommittedView` for sensing; a change to the working copy uses
+`ProjectedView`.
 
-`VersionPublisher` fires when equilibrium is reached "with changes" within a
-cycle. Since staging doesn't change committed state, `changedThisCycle` is no
-longer set by an autonomous fix — only a real commit (of the originally
-triggering batch, or later of a staged ripple-fix batch once a human approves
-it) can produce it now.
+**Semantic analysis.** Memory holds a projection of committed state only.
+Until it can hold the projected state, semantic analysis on a working copy
+runs against committed state, and its signals are capped at `gated`. That
+keeps the score-based `autonomous` tier away from anything it cannot see.
 
-**This is a correction, not a side effect to work around.** The auto-published
-version snapshot is meant to mean "the graph reached a genuinely coherent,
-real state." Under the old behavior, that snapshot could include content a
-human never saw. Under this fix, it only ever reflects state a human actually
-approved, which is what "auto-published" should have meant all along.
+### D4. Where ripple writes
+
+`ConvergenceServices.CommitAutoFn` is replaced by `StageFixFn(ctx,
+instanceID, artifactKey, artifactType, payload, signalID)`, which calls
+`EnsureWorkingCopy` and stages with replace. `batch_metadata` carries
+`{kind: working_copy, origin: {kind: ripple, signal_id, authority_tier}}`,
+matching the origin shape in `decide-strategy-source-of-truth` D6.
+`CreatedBy` is nil for ripple-staged mutations, so a ripple fix is never
+attributed to whoever made the triggering commit.
+
+After an ordinary commit, sensing uses committed state, fixes go to the
+working copy, and the loop runs one more sensing pass on the projected state
+so its damping checks see the fixes it just made.
+
+### D5. Signals stay active until promotion
+
+`resolveAutonomousSignal` no longer calls `ResolveSignal` after writing a fix.
+The signal gets `working_copy_batch_id` in its metadata and stays `active`.
+When the working copy is committed, the post-commit pipeline's
+`ResolveByTarget` resolves it, as it resolves any signal on commit. If the
+working copy is discarded, the signal stays `active`, which is the true
+state.
+
+### D6. Promotion
+
+Committing the working copy runs the normal `commitBatch`, with two additions:
+
+1. **Base check.** For each working-copy mutation whose `base_mutation_id` is
+   no longer the latest committed mutation for that artifact, the commit is
+   refused with a list of the stale artifacts. "Refresh working copy" (MCP and
+   web) re-stages each stale artifact on the current committed revision: a
+   person's change is kept and flagged for re-review, and a ripple fix is
+   dropped and its signal re-sensed.
+2. **Version.** After a successful commit, a version is published with
+   `source='working_copy'`, the equilibrium score of the projected state that
+   was committed, and a summary of the ripple fixes it contains.
+
+The AIM cycle's snapshot step and `publish_version` keep working as they do.
+
+### D7. No version without a person
+
+`VersionPublisher` and equilibrium-triggered auto-publish are removed from
+the convergence loop. Every version comes from a person's action. The
+`source='convergence'` value stays readable for versions already stored.
 
 ## Risks / Trade-offs
 
 | Risk | Mitigation |
 |---|---|
-| Reviewers now see more staged batches (previously invisible, auto-committed work) | This is the point — surfacing them is the fix, not a cost to offset. If review volume proves high in practice, that's the argument for the deferred meaning-based-classifier follow-up (fewer false "needs review" cases), not for reverting this |
-| A batch containing multiple unrelated downstream fixes is harder to review at a glance | Decision 2's shared `batch_id` still groups by *causal* origin (one convergence run); `batch_metadata` should retain per-signal attribution so the review UI can list "N fixes, here's why each was proposed" rather than one undifferentiated payload — verify the existing templ renders multi-mutation batches with enough per-item context (task list item) |
-| `CommitAuto` becomes dead code | Leave it in place; it's a small, self-contained, already-tested function, and removing it is not necessary to close the actual risk. Note in code that it is currently unused, so a future reviewer doesn't wonder |
+| A working copy left open for weeks drifts from committed state | D6 base check on promotion; watchdog reports working copies older than a configured age (default 14 days) |
+| Ripple keeps rewriting the same artifact in the working copy | Existing damping (max iterations, change budget, anchor drift, emergency brake) still bounds each run; D2 keeps one pending change per artifact |
+| In-memory index derivation for the projected view disagrees with commit-time derivation | Both use `deriveIndexIn`; a test compares the projected view of a working copy with committed state after promoting it |
+| Reviewers see a large working copy | The review lists each change with its origin and signal, ripple's changes grouped separately from people's |
+| Semantic analysis on a working copy is weaker until Memory holds the projected state | Signals from it are capped at `gated`, so they can only ask, never write |
 
 ## Migration Plan
 
-1. Add a staging counterpart to `CommitAuto` (or repoint `CommitAutoFn` to call
-   `Stage` — implementation detail, pick whichever keeps `convergence.go`'s
-   existing call shape and tests most intact).
-2. Generate one `batch_id` per convergence run; thread it through
-   `resolveAutonomousSignal`'s calls within that run.
-3. Remove the premature `ResolveSignal` call (Decision 3).
-4. Verify `changedThisCycle`/`VersionPublisher` behavior matches Decision 4
-   with a test, not just inspection.
-5. Verify the draft-review page and pending-review inbox render a
-   `ripple_auto`-sourced batch sensibly, including the nil `CreatedBy` case
-   (`CommitAuto` never set it; confirm `Stage`'s path — which does set it from
-   `audit.ActorFromContext(ctx)` — doesn't misattribute the fix to whatever
-   human/agent happened to be the actor on the original triggering commit's
-   context, since that would mislabel a Ripple-generated fix as human-authored).
-6. Update the two documentation corrections named in `proposal.md`'s Impact
-   section.
+1. State view: introduce `StateView`, move ripple analysis onto
+   `CommittedView` with no behavior change; tests stay green.
+2. Working copy in `strategy.Service`: marker, `EnsureWorkingCopy`, stage with
+   replace, `base_mutation_id`, base check on commit.
+3. Convergence: `StageFixFn` instead of `CommitAutoFn`; remove the premature
+   `ResolveSignal`; remove `VersionPublisher`; remove `CommitAuto`.
+4. Projected view and the convergence trigger on working-copy staging.
+5. Promotion: version publish, refresh, MCP and web review surfaces.
+6. Documentation corrections.
+
+Steps 1 to 3 already close the safety gap (ripple can no longer write the
+implemented strategy) and can ship as their own PR.
 
 ## Open Questions
 
-1. **Should `CreatedBy` be explicitly nulled for ripple-staged mutations**,
-   rather than inheriting the triggering commit's actor from context? Leaning
-   yes — attribution matters here for the same reason it matters in
-   `add-artifact-assistant-bot` design Decision 4 (a reviewer needs to know
-   this was Ripple's suggestion, not something the original committer typed).
-   Resolve during implementation (migration step 5), not here — it's a
-   one-line call-site decision, not an architectural one.
-2. **Does `batch_metadata` need a new field to list per-signal attribution**
-   within a shared batch, or does the existing `signal_id`-per-mutation
-   metadata (already set by `CommitAuto` today) carry enough for the review UI
-   to group by cause? Check during migration step 5's UI verification before
-   adding anything new.
+1. **AIM adapt steps.** Should `adapt-strategy` and `adapt-foundations` write
+   into the working copy instead of their own batches? It would put the whole
+   next version in one place, but it changes the AIM cycle's human gates.
+   Decide with `fix-aim-cycle-wiring`.
+2. **Direct commits while a working copy is open.** Should a direct commit of
+   an ordinary batch be refused, or allowed and handled by the base check (D6)?
+   This design allows it. Revisit if it confuses people in practice.
+3. **Memory and the projected state.** Can the Memory projection carry a
+   working-copy overlay (a branch per working copy) so semantic signals see it?
+   Raise with the Memory team under `adopt-memory-source-authority`.

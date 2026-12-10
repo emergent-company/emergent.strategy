@@ -1,144 +1,137 @@
-# Change: Ripple's Autonomous Tier Stages Instead of Auto-Committing
+# Change: Ripple corrects the working copy, never the implemented strategy
 
 ## Why
 
-`domain/ripple`'s convergence loop, when a `SignalResolver` is configured (the
-documented, recommended production setup — any deployment with an LLM provider
-configured), will generate a content fix for a downstream artifact and commit
-it to live state with **no human review at any point**, provided the
-triggering signal was classified `autonomous`. Traced in full:
+**The principle (Nikolai, 2026-12-10).** An implemented strategy must never
+change automatically. Changing it is always a human act: a person commits the
+new version. Ripple's job is different. While someone works on a new version,
+ripple keeps that *working copy* coherent and corrects it partly automatically.
+The AIM cycle already follows this rule: it drafts an assessment report and a
+calibration memo, and every step waits for a person to commit it.
 
-`resolveAutonomousSignal` (`domain/ripple/convergence.go:223-299`):
+**Ripple breaks the rule today.** The convergence loop runs inside every
+`commit_batch` (`internal/pipeline/postcommit.go:212`). When an LLM provider
+is configured, `cmd_serve.go:314` always wires in `NewLLMResolver`. For every
+signal classified `autonomous`, `resolveAutonomousSignal`
+(`domain/ripple/convergence.go:223-299`) lets the LLM write new content for
+the downstream artifact and commits it at once through
+`strategy.Service.CommitAuto` (`domain/strategy/service.go:483`), with
+`status='committed'`. There is no staging and no human step. Today committed
+state *is* the implemented strategy: every read tool, every agent, the Memory
+projection and the GitHub export read it. The loop can then also publish a
+version on its own when it reaches equilibrium (`VersionPublisher`).
 
-```go
-tier := classifySignalAuthority(sig, hasSemanticAnalyzer)
-if tier != string(AuthorityAutonomous) { return }
-result, resolveErr := svc.Resolver.Resolve(ctx, sig, targetArt.Payload)  // LLM writes new content
-...
-commitErr := svc.CommitAutoFn(ctx, instanceID, sig.TargetKey, ..., result.NewPayload, sig.ID)  // committed, live, immediately
-```
+Two things make this worse than a process gap:
 
-This is not a corner case nobody exercises. `cmd_serve.go:266` wires the
-resolver unconditionally whenever an LLM provider is configured
-(`Resolver: rippledom.NewLLMResolver(llmClient, db)`), and `PostCommitPipeline.Run`
-(`internal/mcpserver/server.go:1096`) invokes the convergence loop synchronously
-inside every `commit_batch` call. There is no feature flag gating it — despite
-`apps/strategy-server/AGENTS.md` describing this mode as "(future, web UI)",
-which is stale; the code has no such gate.
+- **The `autonomous` tier cannot tell a typo from a reversal.** The tier comes
+  from a similarity score (Memory search relevance, or word overlap without
+  Memory; `domain/ripple/authority.go`). "We will support enterprise SSO in
+  Q3" and "We will not support enterprise SSO in Q3" score as near-identical.
+  `Info`-severity semantic signals map straight to `autonomous`
+  (`convergence.go:476-505`), and that severity comes from the same score.
+- **The only safety net trusts the generator.** The change budget compares
+  against `result.Distance`, a number the resolver's own LLM call reports
+  about its own output (`llm_resolver.go`).
 
-**The `autonomous` tier is decided by a similarity score, which is provably
-blind to meaning-inverting edits.** `ClassifyAuthority` (`domain/ripple/authority.go`)
-thresholds a Memory search-relevance score (or a word-overlap ratio when Memory
-is unavailable); `classifySignalAuthority` maps `Info`-severity semantic
-signals — drift, cross-track tension, vertical misalignment — straight to
-`autonomous` (`convergence.go:476-505`), and that severity is itself derived
-from the same score (`tension.go:242`, `vertical.go:147`). Demonstrated live,
-elsewhere in this cycle of work: "We will support enterprise SSO in Q3" →
-"We will not support enterprise SSO in Q3" shares nearly every word and would
-plausibly score as high-similarity — exactly the input this scoring approach
-cannot distinguish from a typo fix.
+**The previous version of this change went the wrong way.** It made ripple
+stage every fix for review, one batch per convergence run. That keeps the
+implemented strategy safe, but it also removes the automatic correction the
+principle asks for: every fix needs a person, and nothing is ever corrected
+by itself, not even inside the working copy. This rewrite keeps the safety
+and keeps the automation, by giving ripple a place it is allowed to write.
 
-**The one existing safety net is a magnitude cap, not a meaning check, and it
-trusts the fix-generator's own self-report.** The convergence loop's "change
-budget" damping layer compares against `result.Distance` — a field the
-resolver's own LLM call fills in about its own output (`llm_resolver.go`: the
-prompt asks the model to self-report `"distance":0.05`). Nothing independently
-verifies it.
-
-**This is a standing violation of an invariant the estate's own baseline
-document asserts as already universally true.** `docs/UNIFIED_AGENT_ARCHITECTURE.md:250-252`
-states, as a verified cross-repo fact: "Shared invariants, honoured everywhere
-without coordination: the agent never commits." Ripple's autonomous tier is a
-counterexample inside strategy-server itself — and a more severe one than the
-invariant was written to describe, since here it isn't even an *agent*
-committing; it's the server itself, unattended, writing LLM-generated content
-to a live strategy artifact.
-
-**This was a deliberate, previously-reasoned design choice, not an oversight**
-(`openspec/changes/archive/2026-05-20-add-ripple-convergence-loop/proposal.md`):
-the original motivation — humans should not have to review-and-commit a typo
-fix with the same ceremony as a strategic pivot — is legitimate and this
-proposal does not undo it. What was wrong was the specific mechanism chosen to
-tell the two apart: a text-similarity score, applied not just to skip friction
-but to skip the human entirely.
+**This matches the architecture decision.** `decide-strategy-source-of-truth`
+(`decision.md` D1, D4, D6) already separates the *workspace* (edits not yet
+released) from the *released version* the runtime runs, and lists ripple
+fixes as proposals that enter the workspace. Its follow-up
+`adopt-git-release-model` will build the full workspace/release split with a
+git-backed release. This change does not wait for that. It introduces the
+working copy that ripple writes to now, on the mutation ledger the server
+already has, in a form that maps onto the workspace when the release model
+lands.
 
 ## What Changes
 
-Replace the convergence loop's direct-commit path with the existing staging
-primitive. Concretely:
+1. **A working copy per instance.** Each instance has at most one open
+   *working copy*: a staged batch marked as such in `batch_metadata`
+   (`kind: working_copy`). It holds the next version in progress. It is
+   created when first needed and stays open across convergence runs until a
+   person commits or discards it. Staged mutations never affect current-state
+   reads (`strategy-core`, Append-Only Mutation Ledger), so the implemented
+   strategy is untouched while the working copy changes.
 
-1. `resolveAutonomousSignal` stages the resolver's fix (`strategy.Service.Stage`,
-   which already exists and is used by every other write path in the system)
-   instead of calling `CommitAuto`. All autonomous fixes produced within one
-   convergence run share a single `batch_id`, so a human reviews one
-   coordinated batch per triggering commit rather than N separate ones.
-2. The signal is **not** marked resolved at staging time. It is left active.
-   When a human later commits the staged batch, that commit's own post-commit
-   pipeline run resolves it via the existing `ResolveByTarget` step — the same
-   mechanism that already resolves any signal today. If the human discards the
-   batch instead, the signal correctly remains active. No new
-   resolution-tracking code is needed; this reuses what already runs on every
-   commit.
-3. Equilibrium auto-publish (`VersionPublisher`) no longer fires purely from
-   autonomous-tier activity within a cycle, since nothing is actually committed
-   by it anymore. This is a correction, not a regression: auto-publishing a
-   version snapshot implying "coherence achieved automatically" was previously
-   possible before a human had approved anything real.
-4. The change budget, max-iteration, anchor-drift, and emergency-brake damping
-   layers are unaffected — they still bound how much gets *proposed* per
-   cycle, which remains meaningful regardless of whether the result commits or
-   stages.
-5. No new UI. Confirmed by reading the code: `GET
-   /strategies/:id/aim/draft-review/:batchID` (`internal/handler/handler_aim_agent.go:149`)
-   renders any batch by `batch_id`, not only AIM-cycle batches. The existing
-   pending-review inbox (`loadPipelineReviewItems`, `cascade_tracker.templ`,
-   the execution dashboard's pending-review count) already surfaces any
-   staged batch regardless of source. A Ripple-staged batch is reviewable and
-   discoverable today, with zero new surface area.
+2. **Ripple writes only to the working copy.** For an `autonomous`-tier
+   signal, the resolver's fix is staged into the working copy without asking
+   anyone. A later fix to the same artifact in the same working copy replaces
+   the earlier one. `gated` and `escalated` signals are unchanged: they wait
+   for a person. Nothing the convergence loop produces is ever committed by
+   the loop. `CommitAuto` loses its only caller and is removed.
+
+3. **Ripple runs on the working copy while it is edited.** Staging into the
+   working copy (by a person, an agent or ripple itself) triggers a
+   convergence run against the *projected* state: committed state with the
+   working copy laid over it. Signals found there are tagged with the working
+   copy, and fixes go back into it, inside the existing damping limits. This
+   is the "partly automatic correction" of a version in progress. Structural
+   analysis runs on the projected state from the start. Semantic analysis
+   needs Memory to hold the projected state; until it does, semantic signals
+   on a working copy are computed against committed state and are never
+   classified `autonomous`.
+
+4. **After a commit, ripple only proposes.** A person can still commit an
+   ordinary batch directly. The convergence loop that follows reads committed
+   state and may find downstream misalignments, but its fixes go into the
+   working copy (opening one if none is open), never into committed state.
+
+5. **Promotion is the only way in, and it is manual.** Committing the working
+   copy (`commit_batch` on its batch, or "Commit working copy" in the web UI)
+   makes it the implemented strategy and publishes a version with
+   `source='working_copy'`. Before committing, the review shows each change in
+   the working copy with its origin: the person or agent who staged it, or the
+   ripple signal that produced it. If an artifact in the working copy was
+   staged against a committed revision that has since changed, the commit is
+   refused for that artifact until the working copy is refreshed.
+
+6. **The loop never publishes versions.** Equilibrium-triggered versioning
+   (`VersionPublisher`) is removed. A version is published by a person's
+   action: promoting the working copy, `publish_version`, or the AIM cycle's
+   snapshot step. The equilibrium score of the state at that moment is still
+   recorded in the version's metadata.
 
 ## Non-Goals
 
-- **Not replacing the similarity score with a meaning-based (LLM) classifier.**
-  That is a real, separate, worthwhile follow-up — reusing the `coherence`
-  expert primitive being built in `add-artifact-assistant-bot` §4 as the
-  severity classifier here too — but it is a distinct piece of work with its
-  own cost/latency tradeoffs (an LLM call per signal instead of a free score,
-  on every commit) that deserves its own scoped decision. This change fixes
-  the sharper problem first: regardless of how severity gets classified,
-  nothing should be allowed to skip human review entirely.
-- **Not touching `gated`/`escalated` tier handling.** Those already require a
-  human; unaffected.
-- **Not moving Ripple's convergence loop onto DBOS.** Investigated and
-  rejected as the mechanism for this fix: AIM's human-gate (`internal/aimdbos/workflow.go:166-190`,
-  `dbos.Recv`) only works because the entire AIM cycle already runs as a
-  durable DBOS workflow with a suspendable context. Ripple's convergence loop
-  runs as a plain synchronous function call inside the `commit_batch` request
-  handler (`internal/mcpserver/server.go:1096`) — there is no workflow to
-  suspend, and building one is a materially larger, separate effort that the
-  plain staging primitive makes unnecessary here.
-- **Not changing `Change Classification`'s use for informational purposes**
-  (the advisory logging in `postcommit.go` and the `propose_change` preview
-  tool) — those never gated anything and remain as-is.
+- **Not the git release model.** The released version as a git commit, the
+  release gate and the pinned runtime version are `adopt-git-release-model`.
+  When it lands, the working copy is the workspace and promotion is the
+  release; the rule in this change ("ripple never writes the implemented
+  strategy") does not change.
+- **Not a meaning-based classifier.** Replacing the similarity score with an
+  LLM or rule-based classifier is a worthwhile follow-up. With this change, a
+  wrong `autonomous` classification can only reach the working copy, where a
+  person sees it before promotion, so the classifier stops being a safety
+  boundary.
+- **Not changing the AIM cycle.** The AIM cycle keeps its own staged batches
+  and human gates. Whether its adapt steps should write into the working copy
+  is an open question in `design.md`.
+- **Not several working copies per instance.** One is enough for the way
+  instances are run today. Parallel drafts are a later question.
 
 ## Impact
 
-- Affected spec: `strategy-ripple` (MODIFIED: Autonomous Commit Path,
-  Convergence Loop).
-- Affected code: `domain/ripple/convergence.go` (`resolveAutonomousSignal`,
-  `ConvergenceServices.CommitAutoFn` → a staging equivalent),
-  `internal/pipeline/postcommit.go` (wiring), `domain/strategy/service.go`
-  (a staging counterpart to `CommitAuto`, reusing `Stage`).
-- No migration needed — reuses the existing `strategy_mutations` staging
-  columns and status values.
-- No dependency on `add-artifact-patch-authoring` or `add-artifact-assistant-bot`.
-  The staging primitive this reuses (`strategy.Service.Stage`) already exists
-  and is independent of both in-flight changes. This can land immediately.
-- Documentation corrections bundled with this change (not code, but the same
-  root cause — an inaccurate claim about what's already safe):
-  - `docs/UNIFIED_AGENT_ARCHITECTURE.md:250-252`'s "the agent never commits"
-    claim gets a footnote noting this was a live counterexample until this
-    change landed, per the project's drift-log discipline.
-  - `apps/strategy-server/AGENTS.md`'s "Server-orchestrated (future, web UI)"
-    label and the authority-tier table's "Auto-resolvable" description for
-    `autonomous` are corrected to reflect that it runs today, and now stages
-    rather than silently applying.
+- Affected specs: `strategy-ripple` (MODIFIED: Convergence Loop, Damping,
+  Autonomous Commit Path, Equilibrium-Triggered Versioning; ADDED: Working
+  Copy).
+- Affected code: `domain/ripple/convergence.go` (staging into the working
+  copy, projected-state analysis, removal of `VersionPublisher` and the
+  premature `ResolveSignal`), `domain/ripple/` analysis entry points (accept a
+  state view), `domain/strategy/service.go` (working-copy lookup, stage with
+  replace, base-revision check on commit, removal of `CommitAuto`),
+  `internal/pipeline/postcommit.go` (wiring), the MCP and web review surfaces
+  for the working copy.
+- No migration: the working copy is a staged batch identified through the
+  existing `batch_metadata` column.
+- Documentation: `docs/UNIFIED_AGENT_ARCHITECTURE.md:250-252` ("the agent
+  never commits") gets a note that ripple's autonomous tier was a live
+  counterexample until this change; `apps/strategy-server/AGENTS.md` is
+  corrected on how ripple resolves signals; `decide-strategy-source-of-truth`
+  §6 alignment map lists this change.
