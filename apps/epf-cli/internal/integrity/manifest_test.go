@@ -219,3 +219,56 @@ func TestGitSource_WalksReleaseCommits(t *testing.T) {
 		t.Error("only templates/ and definitions/ are read")
 	}
 }
+
+// A release merged as a squash commit keeps no "Release: Bump version to"
+// subject, but it still changes VERSION. epf-canonical 2.38.0 shipped that way.
+func TestGitSource_CountsAVersionChangeAsARelease(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not installed")
+	}
+	dir := t.TempDir()
+	gitIn(t, dir, "init", "-q")
+	write := func(rel, content string) {
+		p := filepath.Join(dir, rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	commit := func(msg string) {
+		gitIn(t, dir, "add", "-A")
+		gitIn(t, dir, "commit", "-q", "-m", msg)
+	}
+	write("VERSION", "1.0.0\n")
+	write("definitions/a.yaml", "id: a\nv: 1\n")
+	commit("Release: Bump version to 1.0.0")
+	write("definitions/a.yaml", "id: a\nv: 2\n")
+	commit("unrelated work")
+	write("VERSION", "1.1.0\n")
+	write("definitions/a.yaml", "id: a\nv: 3\n")
+	commit("Trace Key Results to delivery (v1.1.0) (#41)")
+	write("definitions/a.yaml", "id: a\nv: 4\n")
+	commit("more work after the release")
+
+	src, err := NewGitSource(dir)
+	if err != nil {
+		t.Fatalf("NewGitSource: %v", err)
+	}
+	rel, err := src.Releases()
+	if err != nil {
+		t.Fatalf("Releases: %v", err)
+	}
+	want := []string{"1.0.0", "1.1.0", "1.1.0" + UnreleasedSuffix}
+	if !reflect.DeepEqual(rel, want) {
+		t.Fatalf("releases = %v, want %v", rel, want)
+	}
+	files, err := src.Files("1.1.0")
+	if err != nil {
+		t.Fatalf("Files: %v", err)
+	}
+	if string(files["definitions/a.yaml"]) != "id: a\nv: 3\n" {
+		t.Errorf("1.1.0 content = %q, want the commit that changed VERSION", files["definitions/a.yaml"])
+	}
+}

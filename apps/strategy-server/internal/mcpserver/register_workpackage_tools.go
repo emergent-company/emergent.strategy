@@ -102,6 +102,26 @@ func registerWorkPackageTools(s *server.MCPServer, svc Services) {
 		})
 	})
 
+	s.AddTool(mcp.NewTool("get_kr_delivery",
+		mcp.WithDescription("[work] USE WHEN you need to know which work packages, pull requests and repositories deliver each Key Result. Follows Key Result -> value_model_target -> component <- definitions (contributes_to at or below the target) <- work packages -> delivery.change_requests -> repositories, and also counts work packages that name the Key Result in targets.kr_ids. Repositories are read off the change requests a work package records; none is declared. A Key Result with no resolvable value_model_target (target = no_component_path or path_not_in_value_model) is reached only through kr_ids: fix it with validate_kr_target_fitness. Read-only."),
+		mcp.WithString("instance_id", mcp.Required(), mcp.Description("Strategy instance UUID")),
+		mcp.WithString("kr_id", mcp.Description("Only this Key Result, e.g. kr-p-001")),
+		mcp.WithString("repository", mcp.Description("Only Key Results delivered in this repository (owner/name), e.g. acme/fleet")),
+	), func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		id, err := parseUUID(argString(req, "instance_id"))
+		if err != nil {
+			return toolErr(ctx, err), nil
+		}
+		if err := assertInstanceAccess(ctx, svc, id); err != nil {
+			return toolErr(ctx, err), nil
+		}
+		rep, err := svc.Strategy.KRDelivery(ctx, id)
+		if err != nil {
+			return toolErr(ctx, err), nil
+		}
+		return mustJSON(krDeliveryResult(rep, argString(req, "kr_id"), argString(req, "repository")))
+	})
+
 	// ---- writes (stage → commit) ----
 
 	s.AddTool(mcp.NewTool("create_work_package",
@@ -245,4 +265,35 @@ func transitionWorkPackage(ctx context.Context, req mcp.CallToolRequest, svc Ser
 		"batch_id":         batchID,
 		"note":             fmt.Sprintf("Status %s → %s staged. Present this batch_id to the user; call commit_batch after confirmation.", fromStatus, toStatus),
 	})
+}
+
+// krDeliveryResult is the answer of get_kr_delivery. The counts are of the
+// whole roadmap; key_results is narrowed by the filters.
+func krDeliveryResult(rep strategy.DeliveryReport, krID, repository string) map[string]any {
+	krs := make([]strategy.KRDelivery, 0, len(rep.KeyResults))
+	for _, k := range rep.KeyResults {
+		if krID != "" && k.ID != krID {
+			continue
+		}
+		if repository != "" && !deliveredIn(k, repository) {
+			continue
+		}
+		krs = append(krs, k)
+	}
+	return map[string]any{
+		"krs_total":                   rep.KRsTotal,
+		"krs_with_work_packages":      rep.KRsWithWorkPackages,
+		"krs_with_change_requests":    rep.KRsWithChangeRequests,
+		"krs_without_resolved_target": rep.KRsWithoutTarget,
+		"key_results":                 krs,
+	}
+}
+
+func deliveredIn(k strategy.KRDelivery, repository string) bool {
+	for _, r := range k.Repositories {
+		if r.Repository == repository {
+			return true
+		}
+	}
+	return false
 }

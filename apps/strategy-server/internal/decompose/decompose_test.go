@@ -2227,3 +2227,61 @@ func TestDecomposeWorkPackagePayload(t *testing.T) {
 		t.Errorf("cd-003 target type = %q, want TrackDefinition", cdType)
 	}
 }
+
+// TestDecomposeWorkPackageDelivery verifies that the change requests recorded
+// under delivery (work_package_schema 1.3.0) reach the WorkPackage node, and
+// that its repositories are read off those change requests.
+func TestDecomposeWorkPackageDelivery(t *testing.T) {
+	payload := map[string]any{
+		"id": "wp-002", "title": "Trace delivery", "intent": "Key Results show the pull requests that deliver them.",
+		"track": "product", "status": "executing", "risk_class": "low",
+		"targets": map[string]any{"kr_ids": []any{"kr-p-001"}},
+		"source":  map[string]any{"authoring_tool": "openspec"},
+		"delivery": map[string]any{
+			"change_requests": []any{
+				map[string]any{"repository": "acme/fleet", "number": 12, "url": "https://code.example/acme/fleet/pull/12", "state": "merged", "merged_at": "2026-03-02T14:05:00Z"},
+				map[string]any{"repository": "acme/billing", "number": 3, "url": "https://code.example/acme/billing/pull/3", "state": "open"},
+				map[string]any{"repository": "acme/fleet", "number": 14, "url": "https://code.example/acme/fleet/pull/14", "state": "open"},
+			},
+		},
+	}
+	result, err := DecomposePayload("work_package", payload)
+	if err != nil {
+		t.Fatalf("DecomposePayload(work_package) failed: %v", err)
+	}
+	var wp *GraphObject
+	for i := range result.Objects {
+		if result.Objects[i].Type == "WorkPackage" {
+			wp = &result.Objects[i]
+		}
+	}
+	if wp == nil {
+		t.Fatal("no WorkPackage node")
+	}
+	if got := wp.Properties["repositories"]; got != "acme/billing, acme/fleet" {
+		t.Errorf("repositories = %q, want the distinct repositories of its change requests, sorted", got)
+	}
+	want := "acme/billing#3 (open), acme/fleet#12 (merged 2026-03-02T14:05:00Z), acme/fleet#14 (open)"
+	if got := wp.Properties["change_requests"]; got != want {
+		t.Errorf("change_requests = %q, want %q", got, want)
+	}
+}
+
+// A work package without delivery carries no delivery properties: an empty
+// string would read as "delivered nowhere", which nobody recorded.
+func TestDecomposeWorkPackageWithoutDelivery(t *testing.T) {
+	result, err := DecomposePayload("work_package", map[string]any{"id": "wp-003", "title": "No PR yet"})
+	if err != nil {
+		t.Fatalf("DecomposePayload(work_package) failed: %v", err)
+	}
+	for _, o := range result.Objects {
+		if o.Type != "WorkPackage" {
+			continue
+		}
+		for _, k := range []string{"repositories", "change_requests"} {
+			if _, ok := o.Properties[k]; ok {
+				t.Errorf("property %s set on a work package with no delivery block", k)
+			}
+		}
+	}
+}
