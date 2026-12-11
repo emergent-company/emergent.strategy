@@ -138,6 +138,7 @@ var ToolCategories = map[string]string{
 	"list_work_packages":         CategoryWork,
 	"get_work_package":           CategoryWork,
 	"get_work_package_footprint": CategoryWork,
+	"get_kr_delivery":            CategoryWork,
 	"create_work_package":        CategoryWork,
 	"update_work_package":        CategoryWork,
 	"approve_work_package":       CategoryWork,

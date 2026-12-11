@@ -28,7 +28,7 @@
     {
       "name": "work",
       "description": "Work packages — SOW contracts, footprint, status transitions (execution handover)",
-      "tool_count": 7
+      "tool_count": 8
     },
     {
       "name": "aim",
@@ -1320,6 +1320,31 @@
         "properties": {
           "instance_id": {
             "description": "Strategy instance UUID",
+            "type": "string"
+          }
+        },
+        "required": [
+          "instance_id"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "name": "get_kr_delivery",
+      "description": "[work] USE WHEN you need to know which work packages, pull requests and repositories deliver each Key Result. Follows Key Result -\u003e value_model_target -\u003e component \u003c- definitions (contributes_to at or below the target) \u003c- work packages -\u003e delivery.change_requests -\u003e repositories, and also counts work packages that name the Key Result in targets.kr_ids. Repositories are read off the change requests a work package records; none is declared. A Key Result with no resolvable value_model_target (target = no_component_path or path_not_in_value_model) is reached only through kr_ids: fix it with validate_kr_target_fitness. Read-only.",
+      "category": "work",
+      "input_schema": {
+        "properties": {
+          "instance_id": {
+            "description": "Strategy instance UUID",
+            "type": "string"
+          },
+          "kr_id": {
+            "description": "Only this Key Result, e.g. kr-p-001",
+            "type": "string"
+          },
+          "repository": {
+            "description": "Only Key Results delivered in this repository (owner/name), e.g. acme/fleet",
             "type": "string"
           }
         },

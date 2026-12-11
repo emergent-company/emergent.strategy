@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 )
 
@@ -31,27 +32,79 @@ type GitSource struct {
 }
 
 // NewGitSource opens a canonical EPF git checkout.
+//
+// A release is a commit whose subject is "Release: Bump version to X", or,
+// for a version no such commit names, the commit that changed the VERSION
+// file to X. The second form covers a release merged as a squash commit,
+// which keeps the pull request's title instead of the release subject.
 func NewGitSource(dir string) (*GitSource, error) {
 	s := &GitSource{dir: dir, commits: map[string]string{}}
 	out, err := s.git("log", "--reverse", "--format=%H%x09%s")
 	if err != nil {
 		return nil, fmt.Errorf("read git history of %s: %w", dir, err)
 	}
+	position := map[string]int{}
+	var hashes []string
 	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
 		hash, subject, ok := strings.Cut(line, "\t")
 		if !ok {
 			continue
 		}
+		position[hash] = len(hashes)
+		hashes = append(hashes, hash)
 		m := releaseSubject.FindStringSubmatch(subject)
 		if m == nil {
 			continue
 		}
-		if _, seen := s.commits[m[1]]; !seen {
-			s.order = append(s.order, m[1])
-		}
 		s.commits[m[1]] = hash
 	}
+
+	bumps, err := s.versionChanges()
+	if err != nil {
+		return nil, err
+	}
+	for _, b := range bumps {
+		if _, named := s.commits[b.version]; !named {
+			s.commits[b.version] = b.hash
+		}
+	}
+
+	// Order releases by the commit that made them.
+	firstSeen := map[string]int{}
+	for v, h := range s.commits {
+		firstSeen[v] = position[h]
+	}
+	for v := range s.commits {
+		s.order = append(s.order, v)
+	}
+	sort.Slice(s.order, func(i, j int) bool { return firstSeen[s.order[i]] < firstSeen[s.order[j]] })
 	return s, nil
+}
+
+type versionChange struct{ hash, version string }
+
+// versionChanges returns, oldest first, each commit that changed VERSION and
+// the version it set. A version set more than once keeps its first commit.
+func (s *GitSource) versionChanges() ([]versionChange, error) {
+	out, err := s.git("log", "--reverse", "--format=%H", "--", "VERSION")
+	if err != nil {
+		return nil, fmt.Errorf("read VERSION history of %s: %w", s.dir, err)
+	}
+	seen := map[string]bool{}
+	var changes []versionChange
+	for _, hash := range strings.Fields(string(out)) {
+		body, err := s.git("show", hash+":VERSION")
+		if err != nil {
+			continue // the commit deleted VERSION
+		}
+		v := strings.TrimSpace(string(body))
+		if v == "" || seen[v] {
+			continue
+		}
+		seen[v] = true
+		changes = append(changes, versionChange{hash, v})
+	}
+	return changes, nil
 }
 
 func (s *GitSource) git(args ...string) ([]byte, error) {

@@ -1,7 +1,7 @@
 # Strategy-Server Embedded Artifacts Manifest
-# Generated: 2026-11-24T12:06:55Z
-# Source: /private/var/folders/xx/97zxbmx15d1f3z_kvm291z240000gn/T/opencode/canonclone
-# Version: 2.37.0
+# Generated: 2026-12-11T14:58:59Z
+# Source: /home/user/epf-canonical
+# Version: 2.38.0
 
 ## Schemas
 _epf_anchor_schema.json
@@ -176,15 +176,15 @@ FIRE/value_models/product.value_model.yaml
 FIRE/value_models/strategy.value_model.yaml
 FIRE/workflows/configurations/placeholder.config.yaml
 FIRE/workflows/state_machines/placeholder.state_machine.yaml
-READY/_legacy/assumptions.yaml
-READY/_legacy/okrs.yaml
-READY/_legacy/work_packages.yaml
 READY/00_north_star.yaml
 READY/01_insight_analyses.yaml
 READY/02_strategy_foundations.yaml
 READY/03_insight_opportunity.yaml
 READY/04_strategy_formula.yaml
 READY/05_roadmap_recipe.yaml
+READY/_legacy/assumptions.yaml
+READY/_legacy/okrs.yaml
+READY/_legacy/work_packages.yaml
 READY/product_portfolio.yaml
 READY/work_package.template.yaml
 
@@ -193,6 +193,7 @@ READY/work_package.template.yaml
 02_market_mapper.agent_prompt.md
 03_internal_mirror.agent_prompt.md
 04_problem_detective.agent_prompt.md
+README.md
 aim_trigger_assessment.agent_prompt.md
 balance_checker.agent_prompt.md
 context_sheet_template.md
@@ -201,7 +202,6 @@ feature_enrichment.wizard.md
 lean_start.agent_prompt.md
 pathfinder.agent_prompt.md
 product_architect.agent_prompt.md
-README.md
 roadmap_enrichment.wizard.md
 start_epf.agent_prompt.md
 strategic_reality_check.agent_prompt.md
@@ -267,13 +267,13 @@ guides/NORTH_STAR_GUIDE.md
 guides/PRODUCT_PORTFOLIO_GUIDE.md
 guides/README.md
 guides/STRATEGY_FOUNDATIONS_GUIDE.md
-guides/technical/EPF_SCHEMA_V2_QUALITY_SYSTEM.md
-guides/technical/field-importance-methodology.md
-guides/technical/HEALTH_CHECK_ENHANCEMENT.md
-guides/technical/schema_enhancement_recommendations.md
 guides/TRACK_BASED_ARCHITECTURE.md
 guides/UNIVERSAL_TRL_FRAMEWORK.md
 guides/VALUE_MODEL_ANTI_PATTERNS_REFERENCE.md
 guides/VALUE_MODEL_BUSINESS_LANGUAGE_GUIDE.md
 guides/VALUE_MODEL_MATURITY_GUIDE.md
 guides/VERSION_MANAGEMENT_AUTOMATED.md
+guides/technical/EPF_SCHEMA_V2_QUALITY_SYSTEM.md
+guides/technical/HEALTH_CHECK_ENHANCEMENT.md
+guides/technical/field-importance-methodology.md
+guides/technical/schema_enhancement_recommendations.md

@@ -15,7 +15,7 @@ As of EPF v1.9.7, the roadmap (`05_roadmap_recipe.yaml`) is structured around **
 
 **Key Results (KRs) are the lowest level that EPF defines.** They are measurable strategic milestones that represent meaningful progress toward objectives.
 
-**Tasks and tickets are the responsibility of spec-driven development tools** (Linear, Jira, GitHub Projects, Notion, etc.). EPF also defines a thin **work package** (`work_package_schema.json`) that binds value model paths, definition ids and KR ids; it can be EPF-authored, or authored in the implementation repository and mirrored read-only into EPF (see `wizards/work_package.wizard.md`). Implementation tools:
+**Tasks and tickets are the responsibility of spec-driven development tools** (Linear, Jira, GitHub Projects, Notion, etc.). EPF also defines a thin **work package** (`work_package_schema.json`) that binds value model paths, definition ids and KR ids; it can be EPF-authored, or authored in the implementation repository and mirrored read-only into EPF (see `wizards/work_package.wizard.md`). A mirrored work package may also carry a `delivery` block listing the change requests (pull or merge requests) that delivered it, so a Key Result can be traced to the repositories its work used. Implementation tools:
 - Consume EPF's strategic context (OKRs, KRs, assumptions)
 - Create implementation-level work items
 - Track day-to-day execution progress

@@ -131,6 +131,7 @@ var ToolAccess = map[string]string{
 	"list_work_packages":         AccessRead,
 	"get_work_package":           AccessRead,
 	"get_work_package_footprint": AccessRead,
+	"get_kr_delivery":            AccessRead,
 	"create_work_package":        AccessWrite,
 	"update_work_package":        AccessWrite,
 	"approve_work_package":       AccessWrite,
