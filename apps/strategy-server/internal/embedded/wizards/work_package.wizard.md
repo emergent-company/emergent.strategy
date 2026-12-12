@@ -29,8 +29,11 @@ with a clear outcome and a time-box.
 
 For implementation-authored work packages, EPF holds a **read-only mirror**.
 `source.reference` points to the tracker item (for example a GitHub issue URL),
-and execution detail (estimates, tasks, repos, PRs) stays in the tracker. Do not
-edit a mirrored work package in EPF; change it at its source. The steps below
+and execution detail (estimates, tasks) stays in the tracker. The one exception
+is `delivery`: the mirror records the change requests (pull or merge requests)
+that delivered the work package, so a Key Result can be traced to the
+repositories its work used (see Step 9). Do not edit a mirrored work package in
+EPF; change it at its source. The steps below
 describe authoring a work package in EPF (the first origin); the mirror must
 still satisfy the same schema.
 
@@ -149,6 +152,24 @@ lifecycle:
   target_close: "2026-02-28"           # optional time-box
   # closed_at:  set by the substrate on done/cancelled
 ```
+
+## Step 9 — Delivery (`delivery`, optional)
+
+```yaml
+delivery:
+  change_requests:
+    - repository: "acme/web-app"
+      number: 142
+      url: "https://example.com/acme/web-app/pull/142"
+      state: merged              # open | merged; closed-unmerged ones are left out
+      merged_at: "2026-02-20T14:05:00Z"   # required when state is merged
+  last_synced_at: "2026-02-21T08:00:00Z"
+```
+
+The implementation tool writes this block when it mirrors the work package; do
+not author it by hand. Repositories are never declared on a work package or a
+Key Result: they are read from these change requests. Leave the block out when
+no change request exists yet.
 
 ---
 

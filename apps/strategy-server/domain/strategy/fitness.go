@@ -291,31 +291,49 @@ func krPath(t strategyread.KRTarget) string {
 // returns apperror.ErrBadRequest when there is nothing to check against: a
 // missing roadmap or value model is not the same answer as "everything fits".
 func (s *Service) KRTargetFitness(ctx context.Context, instanceID uuid.UUID) (FitnessReport, error) {
+	in, err := s.loadFitnessInputs(ctx, instanceID)
+	if err != nil {
+		return FitnessReport{}, err
+	}
+	return AnalyzeKRFitness(in.roadmap, in.models, in.contributors), nil
+}
+
+// fitnessInputs are what the fitness and delivery analyses read: the roadmap,
+// every value model, and the definitions of the tracks those models cover.
+type fitnessInputs struct {
+	roadmap      map[string]any
+	models       []FitnessModel
+	contributors []FitnessContributor
+}
+
+// loadFitnessInputs returns apperror.ErrBadRequest when the instance has no
+// roadmap or no value model.
+func (s *Service) loadFitnessInputs(ctx context.Context, instanceID uuid.UUID) (fitnessInputs, error) {
 	raw, err := s.GetCurrentArtifact(ctx, instanceID, domain.ArtifactTypeRoadmap)
 	if err != nil {
 		if ae := apperror.AsAppError(err); ae != nil && ae.HTTPStatus == 404 {
-			return FitnessReport{}, apperror.ErrBadRequest.WithDetail("the instance has no roadmap_recipe: there are no Key Results to check")
+			return fitnessInputs{}, apperror.ErrBadRequest.WithDetail("the instance has no roadmap_recipe: there are no Key Results to check")
 		}
-		return FitnessReport{}, fmt.Errorf("load roadmap: %w", err)
+		return fitnessInputs{}, fmt.Errorf("load roadmap: %w", err)
 	}
 	var roadmap map[string]any
 	if err := json.Unmarshal(raw, &roadmap); err != nil {
-		return FitnessReport{}, fmt.Errorf("decode roadmap: %w", err)
+		return fitnessInputs{}, fmt.Errorf("decode roadmap: %w", err)
 	}
 
 	vms, err := s.ListCurrentArtifacts(ctx, instanceID, domain.ArtifactTypeValueModel)
 	if err != nil {
-		return FitnessReport{}, fmt.Errorf("load value models: %w", err)
+		return fitnessInputs{}, fmt.Errorf("load value models: %w", err)
 	}
 	if len(vms) == 0 {
-		return FitnessReport{}, apperror.ErrBadRequest.WithDetail("the instance has no value_model artifacts: there is nothing to resolve targets against")
+		return fitnessInputs{}, apperror.ErrBadRequest.WithDetail("the instance has no value_model artifacts: there is nothing to resolve targets against")
 	}
 	var models []FitnessModel
 	tracks := map[string]bool{}
 	for _, vm := range vms {
 		var p map[string]any
 		if err := json.Unmarshal(vm.Payload, &p); err != nil {
-			return FitnessReport{}, fmt.Errorf("value model %s: %w", vm.ArtifactKey, err)
+			return fitnessInputs{}, fmt.Errorf("value model %s: %w", vm.ArtifactKey, err)
 		}
 		m := valuemodel.ParseModel(p)
 		models = append(models, FitnessModel{Key: vm.ArtifactKey, Model: m})
@@ -338,7 +356,7 @@ func (s *Service) KRTargetFitness(ctx context.Context, instanceID uuid.UUID) (Fi
 	for _, t := range typeNames {
 		defs, err := s.ListCurrentArtifacts(ctx, instanceID, t)
 		if err != nil {
-			return FitnessReport{}, fmt.Errorf("load %s artifacts: %w", t, err)
+			return fitnessInputs{}, fmt.Errorf("load %s artifacts: %w", t, err)
 		}
 		for _, d := range defs {
 			var p map[string]any
@@ -349,5 +367,5 @@ func (s *Service) KRTargetFitness(ctx context.Context, instanceID uuid.UUID) (Fi
 			contributors = append(contributors, FitnessContributor{Key: d.ArtifactKey, Type: t, Status: status, Payload: p})
 		}
 	}
-	return AnalyzeKRFitness(roadmap, models, contributors), nil
+	return fitnessInputs{roadmap: roadmap, models: models, contributors: contributors}, nil
 }

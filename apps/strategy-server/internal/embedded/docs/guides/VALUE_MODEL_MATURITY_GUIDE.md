@@ -425,6 +425,18 @@ Use the `value_model_target` field in roadmap KRs to connect execution to maturi
 ✅ **Good**: KR targets specific L3 sub-component with maturity advancement rationale  
 ❌ **Bad**: KRs floating without connection to Value Model
 
+Every product Key Result is expected to have a `value_model_target`. The field stays optional in the schema because a Key Result on another track (hiring, funding) may have no component, but `scripts/validate-instance.sh` warns for each product Key Result without one.
+
+The target is also what lets a Key Result be traced to the code that advances it:
+
+```
+Key Result —value_model_target→ component ←contributes_to— feature definition
+                                                             ↑ targets.definition_ids
+                                                       work package —delivery→ change requests → repositories
+```
+
+A Key Result without a target reaches feature definitions only through assumptions, which is indirect and easy to get wrong. The repositories are never declared: they come from the change requests recorded in the work packages' `delivery` block (see `work_package_schema.json`).
+
 ### 4. Review Maturity During Calibration
 
 VMM updates naturally during AIM phase:

@@ -2,9 +2,9 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "work_package_schema.json",
   "title": "EPF Work Package Schema",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "A work package is the bounded, non-permanent execution unit that binds stable strategy (Value Model L1-L3, Definitions, Key Results) into a scoped statement of work with a clear outcome and bounded time. It is the tool-agnostic, four-track HANDOVER CONTRACT between strategy authoring and downstream execution substrates (coding agents, strategy-as-code, ecosystem partners). It is deliberately THIN: it declares outcome + targets via references, and each execution substrate decomposes it its own way. Tasks, scheduling, and collision detection are intentionally out of scope - they belong to the execution substrate and orchestrator, not to this schema.",
-  "$comment": "WORK PACKAGE ARCHITECTURE: EPF models stable strategy at L1-L3 (Value Model -> Definitions -> Key Results). The work package fills the gap between that stable strategy and disposable execution. DESIGN PRINCIPLES: (1) Thin binding - a work package REFERENCES value model paths, definition ids, and KR ids; it never copies their content. (2) Four-track aware - a single work package may advance multiple tracks. (3) Many-to-many targets - a WP advances multiple KRs and a KR spans multiple WPs (1:1 was rejected because WPs would grow too large and KRs too numerous to stay meaningful). (4) Non-permanent - a WP is time-boxed and disposable, with an explicit lifecycle and a 'cancelled' terminal state honoring the 'not forever' property. (5) Substrate-agnostic - no task model; execution substrates own decomposition. TWO ORIGINS: A work package can originate on either side of the strategy/implementation boundary. (a) EPF-authored (source.authoring_tool = custom | partner-native): written in EPF before execution as a statement-of-work handover, typically for org-ops, commercial and partner work. (b) Implementation-authored (source.authoring_tool = openspec): written in the code repository, where product and code work only splits into work packages once the implementation spec exists, then mirrored one way into EPF and treated as read-only there; source.reference points to the tracker item (e.g. an issue URL). Execution detail (estimates, tasks, repos, PRs) stays in the tracker in both cases. HISTORICAL NOTE: An earlier 'work_packages' concept (removed in EPF v1.9.6) was a THICK task/ticket object that duplicated Linear/Jira. This schema is intentionally different: it is a binding CONTRACT, not a ticket. CONVENTIONS: This schema BORROWS conventions from track_definition_base_schema.json (four-track enum, status lifecycle) and shares its value-model path pattern with feature_definition_schema.json via definitions/value_model_path but does NOT extend it - a work package is an execution INSTANCE, not a procedural definition with maturity tiers. FOOTPRINT: A WP's footprint (the collision key used by orchestrators to compute parallel-safe waves) is the union of value_model_paths + definition_ids it touches. The footprint is DERIVED server-side from targets, never authored here, so it cannot be under-declared. This schema only models the targets. additionalProperties is set to false to keep the contract thin and prevent accidental task/scheduling fields from leaking in.",
+  "$comment": "WORK PACKAGE ARCHITECTURE: EPF models stable strategy at L1-L3 (Value Model -> Definitions -> Key Results). The work package fills the gap between that stable strategy and disposable execution. DESIGN PRINCIPLES: (1) Thin binding - a work package REFERENCES value model paths, definition ids, and KR ids; it never copies their content. (2) Four-track aware - a single work package may advance multiple tracks. (3) Many-to-many targets - a WP advances multiple KRs and a KR spans multiple WPs (1:1 was rejected because WPs would grow too large and KRs too numerous to stay meaningful). (4) Non-permanent - a WP is time-boxed and disposable, with an explicit lifecycle and a 'cancelled' terminal state honoring the 'not forever' property. (5) Substrate-agnostic - no task model; execution substrates own decomposition. TWO ORIGINS: A work package can originate on either side of the strategy/implementation boundary. (a) EPF-authored (source.authoring_tool = custom | partner-native): written in EPF before execution as a statement-of-work handover, typically for org-ops, commercial and partner work. (b) Implementation-authored (source.authoring_tool = openspec): written in the code repository, where product and code work only splits into work packages once the implementation spec exists, then mirrored one way into EPF and treated as read-only there; source.reference points to the tracker item (e.g. an issue URL). Execution detail (estimates, tasks) stays in the tracker in both cases. The change requests that delivered the work package are the one exception: the implementation tool records them in delivery, so a reader of the instance can trace a Key Result to the repositories its work used. HISTORICAL NOTE: An earlier 'work_packages' concept (removed in EPF v1.9.6) was a THICK task/ticket object that duplicated Linear/Jira. This schema is intentionally different: it is a binding CONTRACT, not a ticket. CONVENTIONS: This schema BORROWS conventions from track_definition_base_schema.json (four-track enum, status lifecycle) and shares its value-model path pattern with feature_definition_schema.json via definitions/value_model_path but does NOT extend it - a work package is an execution INSTANCE, not a procedural definition with maturity tiers. FOOTPRINT: A WP's footprint (the collision key used by orchestrators to compute parallel-safe waves) is the union of value_model_paths + definition_ids it touches. The footprint is DERIVED server-side from targets, never authored here, so it cannot be under-declared. This schema only models the targets. additionalProperties is set to false to keep the contract thin and prevent accidental task/scheduling fields from leaking in.",
   "type": "object",
   "additionalProperties": false,
   "required": ["id", "title", "intent", "track", "targets", "risk_class", "status", "source", "lifecycle"],
@@ -138,6 +138,62 @@
           "format": "date-time",
           "description": "Optional ISO 8601 timestamp when this work package reached a terminal state. Set by the execution substrate when status becomes done or cancelled.",
           "examples": ["2026-02-20T16:30:00Z"]
+        }
+      }
+    },
+    "delivery": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["change_requests"],
+      "description": "Optional record of the change requests (pull requests, merge requests) that deliver this work package. Written one way by the implementation tool for implementation-authored work packages (source.authoring_tool = openspec) and read-only in EPF; an EPF-authored work package may leave it out. It closes the chain from a Key Result to code: Key Result -> value model component <- definition <- work package -> change requests -> repositories. Repositories are never declared on their own: they are read off the change requests listed here.",
+      "$comment": "Names are host-neutral per CANONICAL_PURITY_RULES.md. A change request closed without merging delivered nothing and is not listed. Order is the writer's; readers do not depend on it.",
+      "properties": {
+        "change_requests": {
+          "type": "array",
+          "description": "The open or merged change requests linked to this work package's tracker item.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["repository", "number", "url", "state"],
+            "properties": {
+              "repository": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)+$",
+                "description": "The repository on the code host, as owner/name (a group path such as group/subgroup/name is allowed).",
+                "examples": ["acme/fleet", "acme/platform/billing"]
+              },
+              "number": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "The change request's number in that repository."
+              },
+              "url": {
+                "type": "string",
+                "format": "uri",
+                "description": "Link to the change request.",
+                "examples": ["https://code.example/acme/fleet/pull/128"]
+              },
+              "state": {
+                "type": "string",
+                "enum": ["open", "merged"],
+                "description": "open = proposed, not merged yet; merged = its changes are in the repository."
+              },
+              "merged_at": {
+                "type": "string",
+                "format": "date-time",
+                "description": "ISO 8601 timestamp of the merge. Required when state is merged.",
+                "examples": ["2026-03-02T14:05:00Z"]
+              }
+            },
+            "if": { "properties": { "state": { "const": "merged" } } },
+            "then": { "required": ["merged_at"] }
+          }
+        },
+        "last_synced_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Optional ISO 8601 timestamp of the writer's last sync of this block.",
+          "examples": ["2026-03-02T14:10:00Z"]
         }
       }
     }

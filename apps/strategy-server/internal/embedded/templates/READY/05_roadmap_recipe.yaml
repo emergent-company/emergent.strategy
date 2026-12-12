@@ -85,6 +85,15 @@ roadmap:
               target: "TBD"
               measurement_method: "How will we measure this?"
               baseline: "Current state if known"
+              # The value model component this Key Result advances. Expected on every
+              # product Key Result: it links the goal to the feature definitions that
+              # contribute to the component, and through their work packages to the
+              # change requests that deliver it. Use the value model's own ids:
+              # layer.component[.sub-component]. Replace the example path with yours.
+              value_model_target:
+                track: "product"
+                component_path: "core-platform.data-management.csv-import"
+                target_maturity: "proven"
               # Feature definitions that implement this KR are created in:
               # _instances/{product}/feature_definitions/
               
@@ -110,6 +119,10 @@ roadmap:
               target: "TBD"
               measurement_method: "How will we measure this?"
               baseline: "Current state if known"
+              value_model_target:
+                track: "product"
+                component_path: "core-platform.workflow-automation.scheduled-sync"
+                target_maturity: "emerging"
               
               # === TRL Fields Example 2 (Lower TRL range - early stage R&D) ===
               trl_start: 2  # TRL 2 = Technology concept formulated
@@ -128,10 +141,16 @@ roadmap:
       #       - id: "kr-p-010"
       #         description: "PLACEHOLDER: what will be true when this Key Result is achieved"
       #         target: "PLACEHOLDER: measurable target"
+      #         value_model_target:
+      #           track: "product"
+      #           component_path: "PLACEHOLDER: layer.component.sub-component"
       #       # A Key Result that was in scope and has been set aside:
       #       - id: "kr-p-011"
       #         description: "PLACEHOLDER: what will be true when this Key Result is achieved"
       #         target: "PLACEHOLDER: measurable target"
+      #         value_model_target:
+      #           track: "product"
+      #           component_path: "PLACEHOLDER: layer.component.sub-component"
       #         status: "parked"
       #         parked_reason: "PLACEHOLDER: why it is parked and who decides whether it resumes"
 
@@ -180,6 +199,10 @@ roadmap:
               target: "TBD"
               measurement_method: "How will we measure this?"
               baseline: "Current state"
+              value_model_target:
+                track: "strategy"
+                component_path: "strategy-l1-context.strategy-c-market-analysis.strategy-s-trends-and-opportunities"
+                target_maturity: "emerging"
               
               # === TRL Fields for STRATEGY innovation ===
               # Strategy track TRL: Market positioning & approach maturity
@@ -232,6 +255,10 @@ roadmap:
               target: "TBD"
               measurement_method: "How will we measure this?"
               baseline: "Current state"
+              value_model_target:
+                track: "org_ops"
+                component_path: "orgops-l1-staffing-talent-acquisition.orgops-c-recruitment.orgops-s-job-description-creation"
+                target_maturity: "emerging"
               
               # === TRL Fields for ORG/OPS innovation ===
               # Org/Ops track TRL: Process & method maturity
@@ -284,6 +311,10 @@ roadmap:
               target: "TBD"
               measurement_method: "How will we measure this?"
               baseline: "Current state"
+              value_model_target:
+                track: "commercial"
+                component_path: "commercial-l1-business-development-and-partnerships.commercial-c-strategic-partnerships.commercial-s-partnership-scouting"
+                target_maturity: "emerging"
               
               # === TRL Fields for COMMERCIAL innovation ===
               # Commercial track TRL: Business model & revenue approach maturity

@@ -99,3 +99,18 @@ lifecycle:
   created_at: "2026-01-15T09:00:00Z"   # ISO 8601 timestamp
   target_close: "2026-02-28"           # optional target close date (the time-box)
   # closed_at: "2026-02-20T16:30:00Z"  # set by the substrate on done/cancelled
+
+# Optional: the change requests (pull requests, merge requests) that deliver
+# this work package. Written one way by the implementation tool for
+# implementation-authored work packages (authoring_tool: openspec), read-only
+# in EPF. Leave it out for EPF-authored work packages. List only open and
+# merged change requests; one closed without merging delivered nothing. The
+# repositories a Key Result's work used are read off these entries.
+# delivery:
+#   change_requests:
+#     - repository: "acme/fleet"
+#       number: 128
+#       url: "https://code.example/acme/fleet/pull/128"
+#       state: "merged"                      # open | merged
+#       merged_at: "2026-03-02T14:05:00Z"    # required when merged
+#   last_synced_at: "2026-03-02T14:10:00Z"

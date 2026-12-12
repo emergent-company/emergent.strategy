@@ -1,5 +1,5 @@
-7b23323120a3ea4d6790ca9da6cd208c8b13f97c
-# VERSION at this commit: 2.37.0
+7993a4a420903d8f1b8b37afa5cfea537dc7b188
+# VERSION at this commit: 2.38.0
 #
 # epf-canonical has no tags or releases — only a VERSION file on main.
 # This file pins an exact commit SHA so builds are reproducible. To
