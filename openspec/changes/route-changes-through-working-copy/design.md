@@ -1,4 +1,4 @@
-# Design: Ripple corrects the working copy, never the implemented strategy
+# Design: Every strategy change goes through a working copy and one approval
 
 ## Context
 
@@ -7,8 +7,8 @@ clear owner:
 
 | State | What it is today | Who may change it |
 |---|---|---|
-| Implemented strategy | Committed mutations, derived into `strategy_artifacts` and `strategy_relationships`. Read by every read tool, agents, the Memory projection, the GitHub export | A person, by committing |
-| Working copy (new) | One staged batch per instance, `batch_metadata.kind = working_copy` | People and agents by staging; ripple by staging `autonomous` fixes |
+| Implemented strategy | Committed mutations, derived into `strategy_artifacts` and `strategy_relationships`. Read by every read tool, agents, the Memory projection, the GitHub export | The approver, by promoting the working copy |
+| Working copy (new) | One staged batch per instance, `batch_metadata.kind = working_copy` | Everyone and everything, by staging: people, agents, AIM steps, ripple, maintenance, imports |
 
 Verified substrate:
 
@@ -17,6 +17,8 @@ Verified substrate:
 | `strategy.Service.Stage` | `domain/strategy/service.go:351` | Stages into the working copy; extended with replace-in-batch and base revision |
 | `strategy.Service.commitBatch` | `domain/strategy/service.go:407` | Promotion; gains a base-revision check for working copies |
 | `strategy.Service.CommitAuto` | `domain/strategy/service.go:483` | Removed; ripple is its only caller |
+| `AlignPortfolio`, consistency check | `domain/strategy/align.go:76`, `domain/strategy/consistency.go` | Stage instead of commit |
+| AIM step bodies | `domain/aim/workflow.go:152-160` | Stage into the working copy, read the projected state |
 | `RunConvergenceLoop` | `domain/ripple/convergence.go:52` | Gains a state view and a working-copy writer |
 | `AnalyzeCoherence`, `ComputeEquilibrium` | `domain/ripple/` | Read through a state view instead of the database directly |
 | `ResolveByTarget` | `domain/ripple/service.go:237` | Unchanged; resolves signals when the working copy is committed |
@@ -79,8 +81,8 @@ reading `strategy_artifacts` and `strategy_relationships` directly:
   (`domain/strategy/service.go:597`), so the projection and a later commit
   agree.
 
-The convergence loop picks the view from its trigger: a commit of an ordinary
-batch uses `CommittedView` for sensing; a change to the working copy uses
+The convergence loop picks the view from its trigger: a promotion uses
+`CommittedView` for sensing; a change to the working copy uses
 `ProjectedView`.
 
 **Semantic analysis.** Memory holds a projection of committed state only.
@@ -98,9 +100,9 @@ matching the origin shape in `decide-strategy-source-of-truth` D6.
 `CreatedBy` is nil for ripple-staged mutations, so a ripple fix is never
 attributed to whoever made the triggering commit.
 
-After an ordinary commit, sensing uses committed state, fixes go to the
-working copy, and the loop runs one more sensing pass on the projected state
-so its damping checks see the fixes it just made.
+After a promotion, sensing uses committed state, fixes go to a new working
+copy, and the loop runs one more sensing pass on the projected state so its
+damping checks see the fixes it just made.
 
 ### D5. Signals stay active until promotion
 
@@ -125,13 +127,45 @@ Committing the working copy runs the normal `commitBatch`, with two additions:
    `source='working_copy'`, the equilibrium score of the projected state that
    was committed, and a summary of the ripple fixes it contains.
 
-The AIM cycle's snapshot step and `publish_version` keep working as they do.
+`publish_version` keeps working as a named snapshot of committed state. The
+AIM cycle's snapshot step changes (D9).
 
 ### D7. No version without a person
 
 `VersionPublisher` and equilibrium-triggered auto-publish are removed from
 the convergence loop. Every version comes from a person's action. The
 `source='convergence'` value stays readable for versions already stored.
+
+### D8. Every write path stages into the working copy
+
+`strategy.Service.Stage` resolves the working copy itself: callers no longer
+choose a batch. The `BatchID` parameter stays for one release as an alias
+that must be nil or the working copy. Origin is recorded in the D6 shape of
+`decide-strategy-source-of-truth`: kind `author` (person or agent), `aim`
+(run id, step), `ripple` (signal id, tier), `maintenance` (check name),
+`import` (commit sha) or `restore` (version id).
+
+`AlignPortfolio` and the consistency check's two correcting sub-checks stage
+and compare against the projected state, so a correction already waiting in
+the working copy is not staged again every heartbeat.
+
+### D9. AIM steps read the projected state
+
+Step bodies in `domain/aim/workflow.go` read through the same `StateView` as
+ripple, set to the projected view. A gate records approve or reject for the
+step and no longer commits a batch. Reject ends the cycle and leaves the
+working copy as it is; the reviewer decides whether to discard it.
+`snapshot_cycle` becomes `request_promotion`: it marks the working copy ready
+and notifies the approver. This resolves the mid-cycle half-update, and it is
+what `fix-aim-cycle-wiring` gap 3 asked for.
+
+### D10. One approver role, checked at promotion
+
+Promotion and discard of the working copy check that the actor holds the
+instance's approver role (`internal/authz`). If none is assigned, workspace
+owners hold it. An agent token carries the role only when minted by an
+approver with that scope. Staging needs no role beyond write access. Nothing
+else is gated: no per-artifact rules, no second reviewer.
 
 ## Risks / Trade-offs
 
@@ -155,18 +189,18 @@ the convergence loop. Every version comes from a person's action. The
 5. Promotion: version publish, refresh, MCP and web review surfaces.
 6. Documentation corrections.
 
-Steps 1 to 3 already close the safety gap (ripple can no longer write the
-implemented strategy) and can ship as their own PR.
+5a. AIM steps and maintenance stage into the working copy (D8, D9).
+5b. Write tools resolve the working copy; `commit_batch` is promotion only;
+    approver check (D8, D10).
+
+Steps 1 to 3 plus the `align_portfolio` and consistency-check part of 5a stop
+every automatic write and can ship as their own PR.
 
 ## Open Questions
 
-1. **AIM adapt steps.** Should `adapt-strategy` and `adapt-foundations` write
-   into the working copy instead of their own batches? It would put the whole
-   next version in one place, but it changes the AIM cycle's human gates.
-   Decide with `fix-aim-cycle-wiring`.
-2. **Direct commits while a working copy is open.** Should a direct commit of
-   an ordinary batch be refused, or allowed and handled by the base check (D6)?
-   This design allows it. Revisit if it confuses people in practice.
-3. **Memory and the projected state.** Can the Memory projection carry a
-   working-copy overlay (a branch per working copy) so semantic signals see it?
-   Raise with the Memory team under `adopt-memory-source-authority`.
+1. **Memory and the projected state.** Can the Memory projection carry a
+   working-copy overlay so semantic signals see it? Raise with the Memory
+   team under `adopt-memory-source-authority`.
+2. **Small-change latency.** A one-line edit now needs a promotion. If that
+   is too slow in practice, the answer is a faster review surface, not a
+   second path.
