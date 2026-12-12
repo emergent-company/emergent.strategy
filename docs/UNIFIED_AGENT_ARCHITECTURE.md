@@ -265,9 +265,9 @@ wired by default whenever an LLM provider is configured, not gated behind any
 feature flag. That classification was itself score-based (Memory similarity or
 word-overlap), which is provably unable to distinguish a trivial edit from a
 meaning-inverting one — worse than "the agent commits," since here nothing but the
-server itself was in the loop at all. Fixed in
-`openspec/changes/fix-ripple-autonomous-autocommit`, which routes it through the
-same staging primitive as everything else. Recorded here per this project's
+server itself was in the loop at all. Still live in code as of 2026-12-12; the fix
+is specified in `openspec/changes/route-changes-through-working-copy`, which routes
+it through the instance's working copy like every other change. Recorded here per this project's
 drift-log discipline rather than silently correcting the original claim.
 
 For strategy-server specifically, it is also load-bearing operationally: an edit that
