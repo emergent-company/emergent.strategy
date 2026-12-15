@@ -811,10 +811,10 @@ authority tier, and runs a convergence loop to reach equilibrium.
 
 **Authority tiers:**
 - `autonomous` — trivial/minor changes (high semantic similarity). The resolver
-  drafts a fix and **stages** it (as of `fix-ripple-autonomous-autocommit`) —
-  it does not commit directly. Prior to that change this tier committed with
-  no human review at all whenever a `SignalResolver` was configured; that was
-  a live gap, not intended behavior — see the change's `proposal.md`.
+  drafts a fix and, today, **commits** it with no human review whenever a
+  `SignalResolver` is configured. That is a live gap, not intended behavior:
+  `openspec/changes/route-changes-through-working-copy` makes it stage the
+  fix into the instance's working copy instead — see its `proposal.md`.
 - `gated` — significant changes. Require human `commit_batch` approval.
 - `escalated` — major changes. Require human review with blast radius acknowledgment.
 
