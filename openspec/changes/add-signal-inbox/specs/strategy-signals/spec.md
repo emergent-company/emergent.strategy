@@ -3,7 +3,7 @@
 ### Requirement: Signal Inbox
 
 The system SHALL keep one inbox of signals per strategy instance. Every reason
-to reconsider the strategy SHALL be a signal in it with an origin: `ripple`,
+to reconsider the strategy SHALL be a signal in it with an origin: `ripple`, `council`,
 `watchdog`, `evidence`, `time`, `edit`, or the name of a configured source.
 
 #### Scenario: One list for every origin
