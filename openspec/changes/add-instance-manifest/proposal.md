@@ -66,6 +66,7 @@ manifest. It is in scope for the product, not left to the repository.
   `domain/sync`, `domain/instance` (`SetSchemaVersion`),
   `internal/mcpserver/schema_pin.go`, validation of adopted canonical
   definitions.
+- Relies on `preserve-yaml-format-on-sync` so the files keep their comments.
 - Depends on `route-changes-through-working-copy` for how a pin change is
   staged and promoted. Until that lands, a pin change updates the column and
   the anchor in one commit.

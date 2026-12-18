@@ -27,10 +27,9 @@ Reserved artifacts are:
 | `_epf.yaml` | `epf_version` | instance schema pin |
 | `_meta.yaml` | `instance.epf_version` (or top-level `epf_version`, whichever the stored file uses) | instance schema pin |
 
-Every other field is kept as stored, comments excepted: the server stores
-parsed YAML, so comments in the files do not survive a round trip. That is
-stated in the export's response the first time it overwrites a file with
-comments.
+Every other field is kept as stored. Comments and key order in the
+repository files are kept by `preserve-yaml-format-on-sync`, which patches
+only the changed fields.
 
 `product_name` is not forced from the instance name. Renaming an instance and
 renaming the product are different acts.
